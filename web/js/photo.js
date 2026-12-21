@@ -3,6 +3,8 @@
 const LIMIT = 600_000, WORK = 2048, OUT = 1600;
 
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+// iOS Safari tuval belleğini sınırlar ve geç bırakır; işi biten büyük tuval hemen boşaltılır.
+export const release = (...list) => { for (const c of list) if (c?.width) { c.width = 0; c.height = 0; } };
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
@@ -53,12 +55,16 @@ export async function encodePhoto(src) {
     let c = src;
     if (k < 1) { c = canvas(Math.round(src.width * k), Math.round(src.height * k)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); }
     out = await toBlob(c, q);
+    if (c !== src) release(c);
     if (out && out.size <= LIMIT) break;
   }
   if (!out) throw Error('Fotoğraf hazırlanamadı.');
   return out;
 }
-export const shrinkPhoto = async file => encodePhoto(await loadPhoto(file));
+export async function shrinkPhoto(file) {
+  const c = await loadPhoto(file);
+  try { return await encodePhoto(c); } finally { release(c); }
+}
 
 // ---------- Dört köşe ----------
 export const fullQuad = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
@@ -192,16 +198,7 @@ export function detectPaper(src) {
   const c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(src, 0, 0, w, h);
   const q = findPaper(g.getImageData(0, 0, w, h));
+  release(c);
   return q && q.map(([x, y]) => [clamp(x / k, 0, src.width), clamp(y / k, 0, src.height)]);
 }
 
-// Tam ekran bakış: dokununca kapanır
-export function viewPhoto(url) {
-  const el = document.createElement('div');
-  el.className = 'ph-view';
-  el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', 'Fatura fotoğrafı');
-  el.innerHTML = `<img src="${url}" alt="Fatura fotoğrafı">`;
-  el.addEventListener('click', () => { el.classList.add('out'); setTimeout(() => el.remove(), 200); });
-  document.body.append(el);
-}

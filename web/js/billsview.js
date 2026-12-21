@@ -1,7 +1,7 @@
 // Faturalar: ödenecekler, ödenenler ve dönem düzenleyici.
 import { cleanItem, uid, occurrence, openBills, patchOccurrence, donePatch, addMonths, monthKey, monthsBetween, daysBetween, isCycle, billSpan, firstCycle, newBill, cycleDays, spanLabel, billLabel, periodName, paidWord, shortDate, zonedMs, BILL_TYPES, BILL_GROUPS, freshBillTitle, parseAmount, moneyLabel, cycleNow } from './core.js';
 import { get, commit, subscribe, putPhoto, getPhoto, dropPhoto } from './store.js';
-import { viewPhoto } from './photo.js';
+import { viewPhoto } from './viewer.js';
 import { editPhoto } from './crop.js';
 import { icon } from './icons.js';
 import { $, esc, haptic, toast, sheet, actions, confirmDanger } from './ui.js';

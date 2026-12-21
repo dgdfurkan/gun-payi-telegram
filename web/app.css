@@ -668,10 +668,14 @@ html.sheet-open #toast { bottom: calc(var(--safe-b) + 18px); }
 .ph-thumb.missing::after { content: 'Bu telefonda yok'; display: grid; place-items: center; height: 100%; padding: 4px; font-size: 10px; font-weight: 700; text-align: center; color: var(--label-3); }
 .ph-thumb.missing img { display: none; }
 .ph-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.ph-view { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: max(20px, env(safe-area-inset-top)) 12px max(20px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .92); animation: phIn .2s ease; }
 @keyframes phIn { from { opacity: 0; } }
-.ph-view img { max-width: 100%; max-height: 100%; border-radius: 10px; object-fit: contain; }
-.ph-view.out { opacity: 0; transition: opacity .2s; }
+/* Tam ekran fotoğraf: sığdır, iki parmakla yakınlaştır, kaydır */
+html.pv-open, html.pv-open body { overflow: hidden; }
+.pv { position: fixed; inset: 0; z-index: 230; overflow: hidden; touch-action: none; background: rgba(0, 0, 0, calc(.94 * var(--dim, 1))); animation: phIn .2s ease; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pv.out { opacity: 0; transition: opacity .2s; }
+.pv img { position: absolute; max-width: none; transform-origin: 0 0; will-change: transform; border-radius: 6px; -webkit-user-drag: none; }
+.pv-x { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: 12px; width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; background: rgba(40, 40, 40, .55); color: #fff; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.pv-x .i { width: 20px; height: 20px; }
 .bill-row .tag .i { width: 13px; height: 13px; }
 /* Kırpma: belge tarayıcısı gibi sarı çerçeve */
 html.dc-open, html.dc-open body { overflow: hidden; }

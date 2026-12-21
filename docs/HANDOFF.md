@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **21 Aralık 2026**. Sürüm **5.11.0**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **21 Aralık 2026**. Sürüm **5.11.1**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,13 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 5.11.1
+
+- **Fotoğraf aşağı kayıyordu:** eski bakış `display: grid` içinde `max-height: 100%` kullanıyordu; yüzde, içeriğe göre boyutlanan satırda çözülmediği için uzun (kırpılmış) fatura ekrandan taşıyordu (375×667'de 751×1600 resim 748 px). Yeni görüntüleyici (`web/js/viewer.js`) sığdırmayı hesaplar (`fitRect`).
+- **Yakınlaştırma:** iki parmakla 1–5 kat (sınır dışına esner, bırakınca döner), yakınken tek parmakla kaydırma (kenar ekranın içine giremez, `clampPan`), çift dokunuş 2,5 kat / geri, normal boyutta tek dokunuş ya da aşağı çekme kapatır, sağ üstte kapat düğmesi. Masaüstünde tekerlek. `touch-action: none` ve `gesturestart` engeli Safari'nin sayfa yakınlaştırmasını kapatır.
+- **iOS tuval belleği:** kırpmanın büyük ara tuvalleri (2048 px çalışma kopyası, döndürülmüş kopyalar, düzeltilmiş sonuç, küçültme kademeleri) iş bitince `release` ile boşaltılır; Safari'de art arda kırpmada bellek sınırı aşılıp resmin boş çıkmasını önler.
+- `npm test`: 116 test.
 
 ## 5.11
 

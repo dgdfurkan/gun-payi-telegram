@@ -7,6 +7,7 @@ import { VERSION } from '../web/js/version.js';
 import { readMove, checkLossless } from '../web/js/move.js';
 import { stepValue, holdDelay } from '../web/js/pickers.js';
 import { squareToQuad, warpData, findPaper, convex, rotateQuad, quadSize, fullQuad, sameQuad } from '../web/js/photo.js';
+import { fitRect, clampPan, zoomAt } from '../web/js/viewer.js';
 
 const item = (x = {}) => cleanItem({ id: 'a', title: 'Spor', date: '2026-11-18', time: '09:00', repeat: 'none', weekdays: [], ...x });
 
@@ -240,4 +241,25 @@ test('kırpma: faturanın kenarı bulunur, emin değilse çerçeve tüm fotoğra
   assert.equal(findPaper(paperScene(200, 260, [[95, 120], [105, 120], [105, 130], [95, 130]])), null, 'küçük parlak leke fatura sayılmaz');
   const flat = { data: new Uint8ClampedArray(200 * 260 * 4).fill(200), width: 200, height: 260 };
   assert.equal(findPaper(flat), null, 'düz renk');
+});
+
+test('fotoğraf görüntüleyici: uzun fatura ekrana sığar, yakınlaşınca kenar ekrandan içeri girmez', () => {
+  // 5.11'de 751×1600 fatura 375×667 ekranda 748 px boyunda açılıp aşağı taşıyordu
+  const fit = fitRect(751, 1600, 375, 667, 12);
+  assert.ok(fit.h <= 667 - 24 + 1e-9 && fit.w <= 375 - 24 + 1e-9, 'ekrana sığar');
+  assert.ok(Math.abs(fit.y - (667 - fit.h) / 2) < 1e-9 && fit.y >= 12, 'dikeyde ortada');
+  assert.deepEqual(clampPan(fit, 1, 50, -80, 375, 667), [0, 0], 'normal boyutta hep ortada');
+  // 3 kat: resim ekrandan büyük, sol/üst kenar 0'ın sağına, sağ/alt kenar ekranın soluna geçemez
+  const s = 3, [tx, ty] = clampPan(fit, s, 1e6, 1e6, 375, 667);
+  assert.equal(fit.x + tx, 0);
+  assert.equal(fit.y + ty, 0);
+  const [bx, by] = clampPan(fit, s, -1e6, -1e6, 375, 667);
+  assert.ok(Math.abs(fit.x + bx + fit.w * s - 375) < 1e-9);
+  assert.ok(Math.abs(fit.y + by + fit.h * s - 667) < 1e-9);
+  // Parmakların altındaki nokta yakınlaşınca yerinde kalır
+  const f = [120, 400], t1 = zoomAt(fit, 1, [0, 0], 2.5, f);
+  const before = [(f[0] - fit.x) / 1, (f[1] - fit.y) / 1], after = [(f[0] - fit.x - t1[0]) / 2.5, (f[1] - fit.y - t1[1]) / 2.5];
+  assert.ok(Math.hypot(before[0] - after[0], before[1] - after[1]) < 1e-9);
+  const wide = fitRect(1600, 700, 375, 667, 12);
+  assert.ok(Math.abs(wide.w - (375 - 24)) < 1e-9 && wide.h < 667, 'yatay fotoğraf enine sığar');
 });

@@ -64,3 +64,4 @@ Güncellik: **22 Kasım 2026**. Son istek, eski briefteki çelişen tercihin ön
 | Ücretsiz olsun | Telegram Bot API ve Durable Object depolaması; ek hizmet yok. |
 | Fotoğrafın Telegram'a gidip gitmeyeceği için tik | "Fotoğrafı Telegram'da gönder" (fatura başına, varsayılan açık). |
 | Fotoğrafın sağını solunu kırpayım, iPhone'un belge tarayıcısındaki sarı dört kenar gibi | Fotoğraf seçilince sarı çerçeveli kırpma ekranı: köşeler ve kenarlar sürüklenir, eğik fatura düzelir, kenarlar kendiliğinden bulunur; sonradan "Kırp". |
+| Kırptığım fotoğrafa dokununca aşağı kayıyor; yakınlaştırıp uzaklaştırayım, kaydırayım | Fotoğraf ekrana sığar; iki parmakla yakınlaşır, tek parmakla kayar, çift dokunuş yakınlaştırır, aşağı çekince kapanır. |

@@ -3,7 +3,7 @@
 // Köşe tutulurken büyüteç parmağın altını gösterir. Kâğıdın kenarı bulunursa çerçeve oraya oturur.
 import { icon } from './icons.js';
 import { haptic } from './ui.js';
-import { loadPhoto, rotateCanvas, rotateQuad, fullQuad, convex, sameQuad, detectPaper, warpPhoto, encodePhoto } from './photo.js';
+import { loadPhoto, rotateCanvas, rotateQuad, fullQuad, convex, sameQuad, detectPaper, warpPhoto, encodePhoto, release } from './photo.js';
 
 const YELLOW = '#FFD60A', PAD = 26, LOUPE = 112, ZOOM = 2.4;
 const hint = auto => (auto ? 'Faturanın kenarlarını buldum. Gerekirse köşeleri sürükle.' : 'Köşeleri ve kenarları sürükle.');
@@ -37,11 +37,12 @@ export function editPhoto(source, prev = null) {
       removeEventListener('resize', layout);
       document.documentElement.classList.remove('dc-open');
       root.classList.add('out');
-      setTimeout(() => root.remove(), 180);
+      setTimeout(() => { root.remove(); release(img, base, loupe); }, 180);
       resolve(result);
     };
 
     function setImage(next) {
+      if (img && img !== base && img !== next) release(img);
       img = next;
       stage.innerHTML = '';
       img.className = 'dc-img';
@@ -147,14 +148,14 @@ export function editPhoto(source, prev = null) {
       draw();
       if ('corner' in drag) paintLoupe(drag.corner, scr(quad[drag.corner]));
     });
-    const release = e => {
+    const letGo = e => {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
       loupe?.classList.remove('on');
       draw();
     };
-    stage.addEventListener('pointerup', release);
-    stage.addEventListener('pointercancel', release);
+    stage.addEventListener('pointerup', letGo);
+    stage.addEventListener('pointercancel', letGo);
     addEventListener('resize', layout);
 
     root.addEventListener('click', async e => {
@@ -176,7 +177,8 @@ export function editPhoto(source, prev = null) {
         done.textContent = 'Hazırlanıyor…';
         await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
         try {
-          const blob = await encodePhoto(warpPhoto(img, quad));
+          const out = warpPhoto(img, quad);
+          const blob = await encodePhoto(out).finally(() => release(out));
           haptic('success');
           finish({ blob, state: { rot, quad } });
         } catch (err) {
