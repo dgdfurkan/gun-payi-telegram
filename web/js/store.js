@@ -31,10 +31,39 @@ export async function load() {
     state = fresh(); // gizli sekme vb.: bellekte çalış
   }
   try { navigator.storage?.persist?.(); } catch { /* isteğe bağlı */ }
+  prunePhotos();
   return state;
+}
+// Silinmiş faturaların ya da kaldırılmış dönemlerin fotoğrafları açılışta temizlenir.
+async function prunePhotos() {
+  if (!db) return;
+  try {
+    const used = new Set();
+    for (const i of state.items) for (const ex of Object.values(i.exceptions || {})) if (ex.photo) used.add(ex.photo);
+    const keys = await tx('readonly', s => s.getAllKeys(IDBKeyRange.bound('photo:', 'photo:\uffff')));
+    const gone = keys.filter(k => !used.has(k.slice(6)));
+    if (gone.length) await tx('readwrite', s => { for (const k of gone) s.delete(k); });
+  } catch { /* bir sonraki açılışta */ }
 }
 
 export const get = () => state;
+
+// Fatura fotoğrafları aynı depoda "photo:<id>" anahtarıyla durur; plan verisine ve yedeğe girmez.
+const memPhotos = new Map();
+export async function putPhoto(id, blob) {
+  const rec = { type: blob.type || 'image/jpeg', data: await blob.arrayBuffer(), at: Date.now() };
+  if (db) await tx('readwrite', s => s.put(rec, 'photo:' + id)); else memPhotos.set(id, rec);
+}
+export async function getPhoto(id) {
+  try {
+    const rec = db ? await tx('readonly', s => s.get('photo:' + id)) : memPhotos.get(id);
+    return rec ? new Blob([rec.data], { type: rec.type }) : null;
+  } catch { return null; }
+}
+export async function dropPhoto(id) {
+  if (!id) return;
+  try { if (db) await tx('readwrite', s => s.delete('photo:' + id)); else memPhotos.delete(id); } catch { /* yoksa sorun değil */ }
+}
 export const subscribe = fn => (listeners.add(fn), () => listeners.delete(fn));
 
 // fn taslağı değiştirir; yazma başarılı olunca durum güncellenir.

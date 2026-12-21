@@ -1,9 +1,9 @@
 // Durable Object. 'meta' örneği bağlantı kodlarını ve bot ayarını, 'chat:<id>' örnekleri
 // her kullanıcının plan aynasını, olay kuyruğunu ve hatırlatma alarmını tutar.
 import { DurableObject } from 'cloudflare:workers';
-import { jobsFor, cleanItem, cleanNag, cleanReminders, cleanPrefs, dayAt, dayAdd, hmAt, whenAt, zonedMs, patchOccurrence, occurrence, statusOf, activeOn, donePatch, makeSnooze, snoozeOf, movedTo, readRem, monthRem, MINUTE, MAX_MINUTES, uid, weekday, toMin, fromMin } from '../web/js/core.js';
+import { jobsFor, cleanItem, cleanNag, cleanReminders, cleanPrefs, dayAt, dayAdd, hmAt, whenAt, zonedMs, patchOccurrence, occurrence, statusOf, activeOn, donePatch, makeSnooze, snoozeOf, movedTo, readRem, monthRem, MINUTE, MAX_MINUTES, uid, weekday, toMin, fromMin, isCycle, billSpan } from '../web/js/core.js';
 import { parse, toItem, parseDurations, parseClock, parseNag, parseSpan, parseUntil, surpriseNote } from '../web/js/parse.js';
-import { tg, send, buttons, esc, HELP, reminderMessage, nextLine, snoozedMessage, snoozeMenuMessage, reminderButtons, addedMessage, dayList, inboxList, digestMessage, draftView } from './telegram.js';
+import { tg, tgForm, send, buttons, esc, HELP, reminderMessage, nextLine, snoozedMessage, snoozeMenuMessage, reminderButtons, addedMessage, dayList, inboxList, digestMessage, draftView } from './telegram.js';
 import { transcribe, aiParse } from './ai.js';
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -12,9 +12,15 @@ const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 const randomCode = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => ABC[x % ABC.length]).join('');
 // Eski önbellekten açılan uygulama (senkron sürümü 1) bu alanları tanımaz ve aynadan silerdi.
 // Senkron 2 (5.9 öncesi) yeni fatura türlerini tanımaz, "Diğer"e çevirirdi.
-const SYNC_PROTO = 3;
+// Senkron 3 (5.9) dönem tutarını, fotoğrafı ve "Telegram'da gönderme" tikini silerdi.
+const SYNC_PROTO = 4;
 const OLD_BILLS = new Set(['elektrik', 'dogalgaz', 'su', 'isinma', 'internet', 'telefon', 'kira', 'aidat', 'chatgpt', 'claude', 'kart', 'abonelik', 'diger']);
 const newBillType = b => Boolean(b && !OLD_BILLS.has(b.type));
+const billExtras = i => Boolean(i.bill && (i.bill.tgPhoto === false || Object.values(i.exceptions || {}).some(ex => ex.amount != null || ex.photo)));
+const tooNew = (i, p) => (p < 2 && isNewKind(i)) || (p < 3 && newBillType(i.bill)) || (p < 4 && billExtras(i));
+const patchTooNew = (x, p) => (p < 2 && ('snooze' in x || 'doneOn' in x)) || (p < 3 && newBillType(x.bill)) || (p < 4 && ('amount' in x || 'photo' in x));
+const PHOTO_PART = 100_000; // Durable Object değer sınırının altında kalsın
+const PHOTO_MAX = 1_000_000;
 const isNewKind = i => Boolean(i.bill || i.snooze || i.monthDay || i.interval > 1 || i.repeat === 'yearly'
   || i.reminders?.some(v => monthRem(v) || v > 40320) || i.reminders?.length > 6
   || (i.nag && (i.nag.every > 1440 || i.nag.times > 20))
@@ -24,8 +30,8 @@ const remDays = list => [...new Set(list.map(v => (monthRem(v) ? monthRem(v).mon
 const AWAIT_MS = 15 * MINUTE, LIVE_MS = 48 * 60 * MINUTE;
 export const webhookSecret = async env => (await sha('gp-hook:' + env.BOT_TOKEN)).slice(0, 48);
 
-const KEYS = ['auth', 'profile', 'cal', 'events', 'seq', 'sent', 'snooze', 'paused', 'updates', 'lastList', 'digestDay', 'stat', 'tries', 'drafts', 'msgs', 'snoozeAwait'];
-const EMPTY = () => ({ auth: [], profile: null, cal: { items: [], prefs: cleanPrefs() }, events: [], seq: 0, sent: {}, snooze: [], paused: false, updates: [], lastList: [], digestDay: '', stat: {}, tries: {}, drafts: {}, msgs: {}, snoozeAwait: null });
+const KEYS = ['auth', 'profile', 'cal', 'events', 'seq', 'sent', 'snooze', 'paused', 'updates', 'lastList', 'digestDay', 'stat', 'tries', 'drafts', 'msgs', 'snoozeAwait', 'photos'];
+const EMPTY = () => ({ auth: [], profile: null, cal: { items: [], prefs: cleanPrefs() }, events: [], seq: 0, sent: {}, snooze: [], paused: false, updates: [], lastList: [], digestDay: '', stat: {}, tries: {}, drafts: {}, msgs: {}, snoozeAwait: null, photos: {} });
 
 export class ReminderHub extends DurableObject {
   constructor(ctx, env) {
@@ -136,6 +142,7 @@ export class ReminderHub extends DurableObject {
       case 'test': return this.test(Number(body.delay) || 0);
       case 'quick': return this.quick(String(body.text || ''));
       case 'parse': return this.aiOnly(String(body.text || ''), Number(body.now) || Date.now(), body.tz);
+      case 'photo': return this.putPhoto(body);
       case 'pause': s.paused = Boolean(body.paused); await this.save('paused'); await this.schedule(); return this.status();
       case 'unlink': return this.unlink(h);
       default: throw Error('Bilinmeyen işlem.');
@@ -155,9 +162,8 @@ export class ReminderHub extends DurableObject {
     const cursor = Math.min(Number(body.cursor) || 0, s.seq);
     const pending = s.events.filter(e => e.seq > cursor);
     if (!(body.proto >= SYNC_PROTO)) {
-      const newer = body.proto >= 2
-        ? s.cal.items.some(i => newBillType(i.bill)) || pending.some(e => (e.type === 'add' && newBillType(e.item.bill)) || (e.type === 'patch' && newBillType(e.patch.bill)))
-        : s.cal.items.some(isNewKind) || pending.some(e => (e.type === 'add' && isNewKind(e.item)) || (e.type === 'patch' && ('snooze' in e.patch || 'doneOn' in e.patch)));
+      const p = Number(body.proto) || 1;
+      const newer = s.cal.items.some(i => tooNew(i, p)) || pending.some(e => (e.type === 'add' && tooNew(e.item, p)) || (e.type === 'patch' && patchTooNew(e.patch, p)));
       if (newer) throw Error('Gün Payı güncellendi. Uygulamayı kapatıp yeniden aç.');
     }
     if (pending.length) return { events: pending, cursor: s.seq };
@@ -169,7 +175,8 @@ export class ReminderHub extends DurableObject {
     s.cal = { items, prefs: cleanPrefs(body.prefs || s.cal.prefs) };
     s.events = [];
     s.stat.sync = Date.now();
-    await this.save('cal', 'events', 'stat');
+    const needPhotos = await this.tidyPhotos();
+    await this.save('cal', 'events', 'stat', 'photos');
     await this.schedule();
     if (cleanup.length || restyle.length) {
       const job = (async () => {
@@ -178,15 +185,81 @@ export class ReminderHub extends DurableObject {
       })();
       if (this.ctx?.waitUntil) this.ctx.waitUntil(job); else await job;
     }
-    return { ok: true, cursor: s.seq, ...this.statusBody() };
+    return { ok: true, cursor: s.seq, ...this.statusBody(), ...(needPhotos.length ? { needPhotos } : {}) };
+  }
+
+  // ---------- Fatura fotoğrafları ----------
+  // Yalnız "Telegram'da gönder" açık faturanın, ödenmemiş ve süresi geçmemiş döneminin fotoğrafı sunucuda durur.
+  wantedPhotos(now = Date.now()) {
+    const out = new Set(), today = dayAt(now, this.tz);
+    for (const item of this.s.cal.items) {
+      if (!item.bill || item.bill.tgPhoto === false) continue;
+      for (const [key, ex] of Object.entries(item.exceptions || {})) {
+        if (!ex.photo || ex.status === 'done' || ex.status === 'cancelled' || !isCycle(item, key)) continue;
+        const last = dayAdd(billSpan(item.bill, key).end, Math.max(0, ...item.bill.after));
+        if (last >= dayAdd(today, -1)) out.add(ex.photo);
+      }
+    }
+    return out;
+  }
+  // Artık gerekmeyeni siler; eksik olanların listesini döner (uygulama yükler).
+  async tidyPhotos() {
+    const s = this.s, wanted = this.wantedPhotos();
+    for (const id of Object.keys(s.photos)) if (!wanted.has(id)) await this.dropPhotoData(id);
+    return [...wanted].filter(id => !s.photos[id]).slice(0, 20);
+  }
+  async putPhoto(body) {
+    const s = this.s, id = String(body.id || '');
+    if (!/^[a-z0-9]{6,40}$/.test(id)) throw Error('Fotoğraf kimliği geçersiz.');
+    if (!this.wantedPhotos().has(id)) throw Error('Bu fotoğraf Telegram\'a gidecek bir faturaya bağlı değil.');
+    const type = ['image/jpeg', 'image/png', 'image/webp'].includes(body.type) ? body.type : 'image/jpeg';
+    let bytes;
+    try { bytes = Uint8Array.from(atob(String(body.data || '')), ch => ch.charCodeAt(0)); } catch { throw Error('Fotoğraf okunamadı.'); }
+    if (!bytes.length || bytes.length > PHOTO_MAX) throw Error('Fotoğraf çok büyük.');
+    if (s.photos[id]) await this.dropPhotoData(id);
+    const parts = Math.ceil(bytes.length / PHOTO_PART);
+    const put = {};
+    for (let i = 0; i < parts; i++) put[`ph:${id}:${i}`] = bytes.slice(i * PHOTO_PART, (i + 1) * PHOTO_PART);
+    await this.store.put(put);
+    s.photos[id] = { type, size: bytes.length, parts, fileId: '', at: Date.now() };
+    await this.save('photos');
+    return { ok: true };
+  }
+  async dropPhotoData(id) {
+    const meta = this.s.photos[id];
+    if (meta) await this.store.delete(Array.from({ length: meta.parts }, (_, i) => `ph:${id}:${i}`));
+    delete this.s.photos[id];
+  }
+  async photoBytes(id) {
+    const meta = this.s.photos[id];
+    const got = await this.store.get(Array.from({ length: meta.parts }, (_, i) => `ph:${id}:${i}`));
+    const out = new Uint8Array(meta.size);
+    let at = 0;
+    for (let i = 0; i < meta.parts; i++) { const part = got.get(`ph:${id}:${i}`); if (!part) throw Error('Fotoğraf parçası eksik.'); out.set(part, at); at += part.length; }
+    return out;
+  }
+  // İlk gönderimde dosya yüklenir; Telegram'ın verdiği file_id sonrakilerde yeniden kullanılır (ücretsiz).
+  async sendPhoto(chat, id, caption, markup) {
+    const meta = this.s.photos[id];
+    const base = { chat_id: chat, caption: caption.slice(0, 1024), parse_mode: 'HTML', ...(markup ? { reply_markup: markup } : {}) };
+    if (meta.fileId) {
+      try { return await tg(this.env, 'sendPhoto', { ...base, photo: meta.fileId }); }
+      catch (e) { if (/403|blocked|chat not found/i.test(e.message)) throw e; meta.fileId = ''; }
+    }
+    const form = new FormData();
+    for (const [k, v] of Object.entries(base)) form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+    form.append('photo', new Blob([await this.photoBytes(id)], { type: meta.type }), 'fatura.jpg');
+    const m = await tgForm(this.env, 'sendPhoto', form);
+    meta.fileId = m?.photo?.at(-1)?.file_id || '';
+    return m;
   }
 
   // ---------- Sohbet temizliği ----------
   // msgs: { [planId | 'draft:<id>']: [[mesajId, zaman, origin]] }. Plan bitince/silinince mesajları silinir.
-  track(key, mid, origin = '', kind = '') {
+  track(key, mid, origin = '', kind = '', photo = false) {
     if (!mid) return;
     const list = this.s.msgs[key] || (this.s.msgs[key] = []);
-    if (!list.some(m => m[0] === mid)) list.push([mid, Date.now(), origin, kind]);
+    if (!list.some(m => m[0] === mid)) list.push(photo ? [mid, Date.now(), origin, kind, 'p'] : [mid, Date.now(), origin, kind]);
     const old = Date.now() - 7 * 86400000;
     for (const [k, v] of Object.entries(this.s.msgs)) { const keep = v.filter(m => m[1] > old); if (keep.length) this.s.msgs[k] = keep; else delete this.s.msgs[k]; }
   }
@@ -235,7 +308,7 @@ export class ReminderHub extends DurableObject {
     const prefs = this.s.cal.prefs, tz = this.tz, now = Date.now(), today = dayAt(now, tz), { o } = c;
     const z = snoozeOf(o), moved = movedTo(o, prefs);
     const waiting = !mode && z && z.until > now;
-    const job = { title: o.title, icon: o.icon, bill: o.bill, date: o.date, end: o.end, time: o.time };
+    const job = { title: o.title, icon: o.icon, bill: o.bill, date: o.date, end: o.end, time: o.time, amount: o.amount };
     if (moved && !waiting) { job.date = dayAt(moved, tz); job.time = hmAt(moved, tz); }
     // Ertelenen an zaten üstte yazıyor; listede tekrar edilmez
     const next = this.upcoming(c, now, z && z.until > now ? z.until : 0);
@@ -244,7 +317,11 @@ export class ReminderHub extends DurableObject {
   }
   async paintReminder(c, mid, mode = '') {
     const v = this.reminderView(c, mode);
-    await tg(this.env, 'editMessageText', { chat_id: this.chatId, message_id: mid, text: v.text, parse_mode: 'HTML', reply_markup: v.markup }).catch(() => {});
+    const photo = (this.s.msgs[c.item.id] || []).some(m => m[0] === mid && m[4] === 'p');
+    const asText = () => tg(this.env, 'editMessageText', { chat_id: this.chatId, message_id: mid, text: v.text, parse_mode: 'HTML', reply_markup: v.markup });
+    const asCaption = () => tg(this.env, 'editMessageCaption', { chat_id: this.chatId, message_id: mid, caption: v.text.slice(0, 1024), parse_mode: 'HTML', reply_markup: v.markup });
+    // Fotoğraflı kartın yazısı "caption"dır; takipte iz yoksa öbür yol denenir.
+    await (photo ? asCaption() : asText()).catch(e => (/no text|no caption|there is no/i.test(e.message) ? (photo ? asText() : asCaption()) : null)).catch(() => {});
   }
   async refreshReminder(itemId, origin) {
     const c = this.pick(itemId, origin);
@@ -254,7 +331,7 @@ export class ReminderHub extends DurableObject {
   // Uygulamadan yapılan erteleme Telegram'daki karta da yansır.
   snoozeChanges(before, after) {
     const out = new Map();
-    const shape = o => JSON.stringify([o.date, o.time, cleanReminders(o.reminders ?? null), cleanNag(o.nag), o.bill, snoozeOf(o)?.until || 0]);
+    const shape = o => JSON.stringify([o.date, o.time, cleanReminders(o.reminders ?? null), cleanNag(o.nag), o.bill, snoozeOf(o)?.until || 0, o.amount || 0]);
     for (const [id, list] of Object.entries(this.s.msgs)) {
       for (const m of list) {
         if (m[3] !== 'r') continue;
@@ -752,7 +829,7 @@ export class ReminderHub extends DurableObject {
     if (k === 'e' || k === 'w' || k === 'b' || k === 'z') {
       const now = Date.now(), mid = cb.message.message_id, plan = this.pick(a, b);
       if (!this.pending(plan)) { await answer(plan ? 'Zaten tamamlanmış' : 'Bu plan artık yok'); return this.dropMessage(mid, a); }
-      this.track(a, mid, plan.tro, 'r');
+      this.track(a, mid, plan.tro, 'r', Boolean(cb.message.photo));
       if (k === 'z') {
         const min = Number(c);
         if (!(min > 0 && min <= MAX_MINUTES)) return answer('Süre geçersiz');
@@ -834,10 +911,15 @@ export class ReminderHub extends DurableObject {
     if (s.paused || !s.profile) return;
     const chat = s.profile.chatId;
     let failed = false;
-    const deliver = async (key, text, markup, itemId = '', origin = '', kind = '') => {
+    const deliver = async (key, text, markup, itemId = '', origin = '', kind = '', photo = '') => {
       try {
-        const m = await send(this.env, chat, text, markup);
-        if (itemId) this.track(itemId, m?.message_id, origin, kind);
+        let m = null, asPhoto = false;
+        if (photo) {
+          try { m = await this.sendPhoto(chat, photo, text, markup); asPhoto = true; }
+          catch (e) { if (/403|blocked|chat not found/i.test(e.message)) throw e; console.log('photo', e.message); }
+        }
+        if (!m) m = await send(this.env, chat, text, markup);
+        if (itemId) this.track(itemId, m?.message_id, origin, kind, asPhoto);
         s.sent[key] = now;
         s.stat.send = now;
         s.stat.error = '';
@@ -864,7 +946,9 @@ export class ReminderHub extends DurableObject {
       const c = this.pick(j.itemId, j.origin);
       if (!this.pending(c)) { s.sent[j.id] = now; continue; }
       if ((snoozeOf(c.o)?.until || 0) > now + 5000) continue;
-      await deliver(j.id, reminderMessage(j, today) + this.upcoming(c, now), reminderButtons(j.itemId, j.origin, { bill: j.bill }), j.itemId, c.tro, 'r');
+      // Faturada o dönemin tutarı mesajda, fotoğrafı (tik açıksa) mesajın kendisinde
+      const photo = c.item.bill && c.item.bill.tgPhoto !== false && c.o.photo && s.photos[c.o.photo] ? c.o.photo : '';
+      await deliver(j.id, reminderMessage({ ...j, amount: c.o.amount }, today) + this.upcoming(c, now), reminderButtons(j.itemId, j.origin, { bill: j.bill }), j.itemId, c.tro, 'r', photo);
     }
     for (const z of s.snooze.filter(x => x.test && x.due <= now + 5000)) {
       await deliver('z:' + z.id, '🔔 <b>Deneme hatırlatması</b>\nUygulama kapalıyken de buraya gelir.');
@@ -877,7 +961,7 @@ export class ReminderHub extends DurableObject {
       if (s.sent['digest:' + today]) s.digestDay = today;
     }
     for (const [k, t] of Object.entries(s.sent)) if (t < now - 3 * 86400000) delete s.sent[k];
-    await this.save('sent', 'snooze', 'digestDay', 'stat', 'tries', 'msgs');
+    await this.save('sent', 'snooze', 'digestDay', 'stat', 'tries', 'msgs', 'photos');
     await this.schedule(failed ? 60000 : 1000);
   }
 }

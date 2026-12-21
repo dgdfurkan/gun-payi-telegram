@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { applyEvent, parseBackup, fresh } from '../web/js/store.js';
-import { itemsOn, jobsFor, remindersLabel, repeatLabel, cleanItem, patchOccurrence, zonedMs, dayAdd, dayAt, activeOn, occurrence, cycleDays, remDue } from '../web/js/core.js';
+import { itemsOn, jobsFor, remindersLabel, repeatLabel, cleanItem, patchOccurrence, zonedMs, dayAdd, dayAt, activeOn, occurrence, cycleDays, remDue, parseAmount, moneyLabel, cycleNow, newBill } from '../web/js/core.js';
 import { VERSION } from '../web/js/version.js';
 import { readMove, checkLossless } from '../web/js/move.js';
 import { stepValue, holdDelay } from '../web/js/pickers.js';
@@ -172,4 +172,23 @@ test('artı eksi birer birer, basılı tutunca hızlanır', () => {
   while (total < 2000) total += holdDelay(steps++);
   assert.ok(steps > 40, `2 saniyede ${steps} adım`);
   assert.ok(holdDelay(0) > holdDelay(10));
+});
+
+test('fatura tutarı: Türkçe yazım okunur, kısa gösterilir, dönemde saklanır', () => {
+  const cases = { '452,30': 452.3, '1.234,56': 1234.56, '1,234.56': 1234.56, '1234.5': 1234.5, '450 TL': 450, '₺ 1.250': 1250, '12,5': 12.5, '3.000.000': 3000000 };
+  for (const [raw, n] of Object.entries(cases)) assert.equal(parseAmount(raw), n, raw);
+  assert.equal(parseAmount(''), null);
+  for (const bad of ['abc', '0', '-5', '1,2,3']) assert.ok(Number.isNaN(parseAmount(bad)), bad);
+  assert.equal(moneyLabel(452.3), '₺452,30');
+  assert.equal(moneyLabel(1250), '₺1.250');
+  assert.equal(moneyLabel(1234567.8), '₺1.234.567,80');
+  const item = cleanItem({ id: 'e', title: 'Elektrik', date: '2026-12-10', repeat: 'monthly', bill: newBill('elektrik', 10, 15), exceptions: { '2026-12-01': { amount: '452.3', photo: 'ph1abc' }, '2027-01-01': { amount: -1, photo: '../x' } } });
+  assert.deepEqual(item.exceptions, { '2026-12-01': { amount: 452.3, photo: 'ph1abc' }, '2027-01-01': {} });
+  assert.equal(item.bill.tgPhoto, true, 'Telegram tiki varsayılan açık');
+  assert.equal(cleanItem({ ...item, bill: { ...item.bill, tgPhoto: false } }).bill.tgPhoto, false);
+  assert.equal(occurrence(item, '2026-12-01').amount, 452.3);
+  assert.equal(cycleNow(item, '2026-12-12'), '2026-12-01', 'aralık sürerken o dönem');
+  assert.equal(cycleNow(item, '2026-12-21'), '2027-01-01', 'bitince sıradaki');
+  const patched = patchOccurrence(item, '2026-12-01', { status: 'done', doneOn: '2026-12-12' });
+  assert.equal(patched.exceptions['2026-12-01'].photo, 'ph1abc', 'ödeyince tutar ve fotoğraf kalır');
 });

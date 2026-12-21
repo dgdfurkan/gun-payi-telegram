@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **26 Kasım 2026**. Sürüm **5.9.0**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **21 Aralık 2026**. Sürüm **5.10.0**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,16 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 5.10
+
+- **Dönem tutarı ve fotoğrafı (isteğe bağlı):** fatura düzenleyicide "<Ay> faturası" bölümü: tutar (`parseAmount`: "452,30", "1.234,56", "450 TL") ve fotoğraf (kamera ya da galeri; `<input type=file accept="image/*">`, `capture` yok ki iOS ikisini de sunsun). Listeden açılan dönem, yoksa bugünü kapsayan ya da sıradaki dönem (`cycleNow`). Yeni faturada ilk döneme yazılır. Listede `₺1.234,56` ve kamera etiketi.
+- **Saklama:** `exceptions[dönem] = {amount, photo}`; `photo` yalnız kimliktir. Resim `photo.js` ile JPEG'e küçültülür (en uzun kenar 1600 px, ≤ ~600 KB) ve IndexedDB'de `photo:<id>` anahtarında durur (plan verisine, yedeğe ve taşımaya girmez; taşınan telefonda küçük resim "Bu telefonda yok" der). Açılışta hiçbir dönemin göstermediği fotoğraflar silinir (`prunePhotos`); editörde eklenip kaydedilmeyen ya da değiştirilen fotoğraf hemen silinir.
+- **Telegram:** `bill.tgPhoto` (varsayılan açık, "Fotoğrafı Telegram'da gönder" tiki). Hatırlatma satırında tutar: `10–15 Aralık · ₺452,30` (sabah özeti ve gün listesinde de). Fotoğraf varsa ve tik açıksa hatırlatma `sendPhoto` olur: altyazı aynı metin, aynı düğmeler; bildirimde resim görünür. İlk gönderim dosya yükler (multipart, `tgForm`), Telegram'ın verdiği `file_id` sonra yeniden kullanılır. Bot API ücretsizdir; depolama Durable Object'te, ek hizmet yok. Fotoğraf gitmezse hatırlatma düz yazıyla gider.
+- **Sunucuya yükleme:** senkron yanıtı `needPhotos` döner (tik açık, ödenmemiş/atlanmamış, süresi geçmemiş dönemlerin sunucuda olmayan fotoğrafları); uygulama `POST /api/photo {id, type, data(base64)}` ile yükler. Sunucu 100 KB parçalara böler (`ph:<id>:<n>`, en çok 1 MB), istenmeyen olanı senkronda siler (ödenince, tik kapanınca, dönem geçince).
+- **Fotoğraflı kartın düzenlenmesi:** mesaj takibinde 5. alan `'p'`; Ertele menüsü ve erteleme `editMessageCaption` kullanır (iz yoksa hata mesajına göre öbür yol).
+- **Senkron 4:** 5.9 uygulaması (senkron 3) tutarı, fotoğrafı ve kapalı tiki silerdi; aynada ya da kuyrukta bunlar varken reddedilir.
+- `npm test`: 113 test. Gerçek workerd + SQLite DO ile uçtan uca: yükleme, parçalama, `sendPhoto` dosyası, altyazı, caption düzenleme, tik kapanınca silme.
 
 ## 5.9
 

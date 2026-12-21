@@ -53,3 +53,13 @@ Güncellik: **22 Kasım 2026**. Son istek, eski briefteki çelişen tercihin ön
 | "Önümüzdeki ay hatırlat", "haftaya çarşamba hatırlat" (saati sen seç), "bu hafta akşam şu saatler arasında" | Ay, hafta sonu, hafta içi, bir ara; gün belliyse yalnız saat; gün dilimi ya da aralık saat penceresi olur. |
 | Notlarda ünlem kayboluyor | Başlıkta `!` ve `?` kalır. |
 | Dijital abonelikler (YouTube, Spotify, iCloud…), aynı türden birden fazla | Üç grupta 32 tür; ikinci kayıt numaralı ad ve ipucuyla. |
+
+## Fatura tutarı ve fotoğrafı (21 Aralık)
+
+| İstek | Karşılık |
+| --- | --- |
+| Faturayı eklerken o ayın tutarını girebileyim ya da fotoğrafını çekebileyim | Fatura sayfasında "<Ay> faturası": tutar ve fotoğraf (kamera ya da galeri). |
+| Girilmezse hatırlatma her zamanki gibi gelsin, fotoğraf zorunlu olmasın | İkisi de isteğe bağlı; boşsa mesaj değişmez. |
+| Girildiyse Telegram'da fotoğraf bildirimde görünsün, tutar da yazsın | Hatırlatma fotoğraflı mesaj olur, altyazıda tutar ve düğmeler. |
+| Ücretsiz olsun | Telegram Bot API ve Durable Object depolaması; ek hizmet yok. |
+| Fotoğrafın Telegram'a gidip gitmeyeceği için tik | "Fotoğrafı Telegram'da gönder" (fatura başına, varsayılan açık). |

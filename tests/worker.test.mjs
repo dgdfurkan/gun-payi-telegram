@@ -17,6 +17,7 @@ class Storage {
     if (typeof k === 'object') for (const [a, b] of Object.entries(k)) this.m.set(a, structuredClone(b));
     else this.m.set(k, structuredClone(v));
   }
+  async delete(k) { for (const x of [k].flat()) this.m.delete(x); }
   async setAlarm(t) { this.alarm = t; }
   async deleteAlarm() { this.alarm = null; }
   async deleteAll() { this.m.clear(); }
@@ -42,15 +43,16 @@ function setup({ ai = true } = {}) {
       },
     } : undefined,
   };
-  let nextMid = 100;
+  let nextMid = 100, t;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
     if (u.includes('/file/bot')) return new Response(new Uint8Array([1, 2, 3]));
     const method = u.split('/').pop();
-    const body = init.body ? JSON.parse(init.body) : {};
-    const id = method === 'sendMessage' ? ++nextMid : undefined;
+    const body = init.body instanceof FormData ? Object.fromEntries(init.body) : init.body ? JSON.parse(init.body) : {};
+    if (method === 'sendPhoto' && t.failPhoto) { calls.push({ method, body, failed: true }); return new Response(JSON.stringify({ ok: false, description: 'Bad Request: wrong file' })); }
+    const id = method === 'sendMessage' || method === 'sendPhoto' ? ++nextMid : undefined;
     calls.push({ method, body, id });
-    const result = { getMe: { username: 'GunPayiBot', first_name: 'Gün Payı' }, getFile: { file_path: 'voice/a.oga' }, sendMessage: { message_id: id } }[method] ?? true;
+    const result = { getMe: { username: 'GunPayiBot', first_name: 'Gün Payı' }, getFile: { file_path: 'voice/a.oga' }, sendMessage: { message_id: id }, sendPhoto: { message_id: id, photo: [{ file_id: 'kucuk' }, { file_id: 'F' + id }] } }[method] ?? true;
     return new Response(JSON.stringify({ ok: true, result }));
   };
   const call = (path, { method = 'POST', body, auth, headers = {} } = {}) => worker.fetch(new Request('https://gp.example.dev' + path, {
@@ -59,7 +61,8 @@ function setup({ ai = true } = {}) {
   const hook = async (update, secret) => worker.fetch(new Request('https://gp.example.dev/telegram/webhook', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': secret ?? await webhookSecret(env) }, body: JSON.stringify(update),
   }), env);
-  return { env, hubs, calls, call, hook };
+  t = { env, hubs, calls, call, hook, failPhoto: false };
+  return t;
 }
 
 let updateId = 1;
@@ -379,7 +382,8 @@ async function world(day, time, items = []) {
   const w = { t, auth, log: [] };
   w.sync = async (change = x => x) => {
     for (let i = 0; i < 4; i++) {
-      const r = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor, items: local, prefs: { timeZone: TZ } } })).json();
+      const r = await (await t.call('/api/sync', { auth, body: { proto: 4, cursor, items: local, prefs: { timeZone: TZ } } })).json();
+      w.res = r;
       assert.equal(r.error, undefined, r.error);
       if (!r.events) { cursor = r.cursor; break; }
       const s = { items: local, notes: [] };
@@ -392,7 +396,7 @@ async function world(day, time, items = []) {
   };
   await w.sync();
   w.hub = t.hubs.get('chat:42');
-  const sends = () => t.calls.filter(c => c.method === 'sendMessage');
+  const sends = () => t.calls.filter(c => (c.method === 'sendMessage' || c.method === 'sendPhoto') && c.id);
   // Alarm zinciri: kurulan alarm ne zamansa o an çalışır (schedule() da sınanır)
   w.run = async (toDay, toTime) => {
     const end = ist(toDay, toTime);
@@ -401,7 +405,7 @@ async function world(day, time, items = []) {
       at(w.hub.store.alarm);
       const before = sends().length;
       await w.hub.alarm();
-      for (const c of sends().slice(before)) w.log.push({ at: `${dayAt(Date.now(), TZ)} ${hmAt(Date.now(), TZ)}`, text: c.body.text, id: c.id, body: c.body });
+      for (const c of sends().slice(before)) w.log.push({ at: `${dayAt(Date.now(), TZ)} ${hmAt(Date.now(), TZ)}`, text: c.body.text ?? c.body.caption, id: c.id, body: c.body, method: c.method });
     }
     at(end);
   };
@@ -718,4 +722,78 @@ test('eski uygulama (senkron 2) yeni fatura türünü bozamaz', async () => {
   const auth2 = await linked(t2);
   const ok = await (await t2.call('/api/sync', { auth: auth2, body: { proto: 2, cursor: 0, items: [plain], prefs: {} } })).json();
   assert.equal(ok.ok, true, 'eski türler eski uygulamada çalışmaya devam eder');
+});
+
+timed('fatura dönemi: tutar ve fotoğraf Telegram hatırlatmasında, tik kapalıysa yalnız tutar', async () => {
+  const bill = { id: 'b', title: 'Elektrik faturası', date: '2026-12-10', repeat: 'monthly', bill: { type: 'elektrik', from: 10, to: 15, before: [], after: [3] }, exceptions: { '2026-12-01': { amount: 452.3, photo: 'ph1abc' } } };
+  const w = await world('2026-12-09', '19:00', [bill]);
+  assert.deepEqual(w.res.needPhotos, ['ph1abc'], 'sunucu eksik fotoğrafı ister');
+  const bytes = new Uint8Array(250_000).map((_, i) => i % 251);
+  const b64 = Buffer.from(bytes).toString('base64');
+  const up = await (await w.t.call('/api/photo', { auth: w.auth, body: { id: 'ph1abc', type: 'image/jpeg', data: b64 } })).json();
+  assert.equal(up.ok, true);
+  assert.equal(w.hub.s.photos.ph1abc.parts, 3, '100 KB parçalara bölünür');
+  const stray = await w.t.call('/api/photo', { auth: w.auth, body: { id: 'baskaph', type: 'image/jpeg', data: b64 } });
+  assert.equal(stray.status, 400, 'faturaya bağlı olmayan fotoğraf alınmaz');
+  await w.sync();
+  assert.equal(w.res.needPhotos, undefined, 'yüklenince bir daha istenmez');
+
+  await w.run('2026-12-10', '10:00');
+  const first = w.last();
+  assert.equal(first.method, 'sendPhoto');
+  assert.match(first.text, /^💡 <b>Elektrik faturası<\/b>\n10–15 Aralık · ₺452,30\n🔔 Sonraki/);
+  assert.ok(first.body.photo instanceof Blob, 'ilk gönderimde dosya yüklenir');
+  assert.equal(first.body.photo.size, 250_000);
+  assert.deepEqual(new Uint8Array(await first.body.photo.arrayBuffer()), bytes, 'parçalar doğru birleşir');
+  assert.match(JSON.parse(first.body.reply_markup).inline_keyboard.flat()[0].text, /Ödedim/);
+
+  await w.run('2026-12-11', '10:00');
+  assert.equal(w.last().method, 'sendPhoto');
+  assert.equal(w.last().body.photo, 'F' + first.id, 'sonra Telegram\'ın verdiği kimlikle, yeniden yüklemeden');
+  assert.ok(deleted(w.t).includes(first.id), 'eski hatırlatma silinir');
+
+  await press(w.t, `e:b:2026-12-01`, w.last().id);
+  const cap = w.t.calls.filter(c => c.method === 'editMessageCaption').at(-1);
+  assert.ok(cap, 'fotoğraflı kart caption ile düzenlenir');
+  assert.match(cap.caption ?? cap.body.caption, /Süreye dokun/);
+  await press(w.t, `b:b:2026-12-01`, w.last().id);
+
+  w.t.failPhoto = true;
+  await w.run('2026-12-12', '10:00');
+  assert.equal(w.last().method, 'sendMessage', 'fotoğraf gitmezse hatırlatma yine gelir');
+  assert.match(w.last().text, /₺452,30/);
+  w.t.failPhoto = false;
+
+  await w.sync(list => list.map(i => cleanItem({ ...i, bill: { ...i.bill, tgPhoto: false } })));
+  assert.deepEqual(w.hub.s.photos, {}, 'tik kapanınca sunucudaki kopya silinir');
+  assert.equal([...w.hub.store.m.keys()].filter(k => k.startsWith('ph:')).length, 0);
+  await w.run('2026-12-13', '10:00');
+  assert.equal(w.last().method, 'sendMessage');
+  assert.match(w.last().text, /10–15 Aralık · ₺452,30/);
+
+  await w.sync(list => list.map(i => cleanItem({ ...i, bill: { ...i.bill, tgPhoto: true } })));
+  assert.deepEqual(w.res.needPhotos, ['ph1abc'], 'tik açılınca yeniden istenir');
+  await press(w.t, btn(w.last(), 'Ödedim'), w.last().id);
+  await w.sync();
+  assert.equal(w.res.needPhotos, undefined, 'ödenen dönemin fotoğrafı istenmez');
+});
+
+test('eski uygulama (senkron 3) dönem tutarını ve fotoğrafı silemez', async () => {
+  const t = setup();
+  const auth = await linked(t);
+  const bill = cleanItem({ id: 'e', title: 'Elektrik', date: '2026-12-10', repeat: 'monthly', bill: { type: 'elektrik', from: 10, to: 15, before: [], after: [3] }, exceptions: { '2026-12-01': { amount: 452.3 } } });
+  const first = await (await t.call('/api/sync', { auth, body: { proto: 4, cursor: 0, items: [bill], prefs: {} } })).json();
+  assert.equal(first.ok, true);
+  const old = await t.call('/api/sync', { auth, body: { proto: 3, cursor: first.cursor, items: [{ ...bill, exceptions: {} }], prefs: {} } });
+  assert.match(JSON.stringify(await old.json()), /güncellendi/);
+  const off = cleanItem({ ...bill, exceptions: {}, bill: { ...bill.bill, tgPhoto: false } });
+  const t2 = setup();
+  const auth2 = await linked(t2);
+  await t2.call('/api/sync', { auth: auth2, body: { proto: 4, cursor: 0, items: [off], prefs: {} } });
+  const old2 = await t2.call('/api/sync', { auth: auth2, body: { proto: 3, cursor: 0, items: [{ ...off, bill: { ...off.bill, tgPhoto: true } }], prefs: {} } });
+  assert.match(JSON.stringify(await old2.json()), /güncellendi/, 'kapalı tik de korunur');
+  const plain = cleanItem({ ...bill, exceptions: {} });
+  const t3 = setup();
+  const auth3 = await linked(t3);
+  assert.equal((await (await t3.call('/api/sync', { auth: auth3, body: { proto: 3, cursor: 0, items: [plain], prefs: {} } })).json()).ok, true, 'tutarsız faturada eski uygulama çalışır');
 });

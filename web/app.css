@@ -650,6 +650,29 @@ html.sheet-open #toast { bottom: calc(var(--safe-b) + 18px); }
 .bill-next b { display: block; font-size: 13px; font-weight: 800; }
 .bill-next span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--label-2); }
 .big-btn.soft { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+/* Fatura dönemi: tutar ve fotoğraf (ikisi de isteğe bağlı) */
+.bill-per { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.bill-per .pk-note { margin-bottom: 0; }
+.amount-in { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 14px 0 9px; border-radius: 14px; background: var(--s-low); }
+.amount-in input { flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; background: none; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--label); }
+.amount-in input::placeholder { color: var(--label-3); font-weight: 700; }
+.amount-in b { font-size: 18px; font-weight: 800; color: var(--label-2); }
+.ph-add { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 14px; border-radius: 14px; border: 1.5px dashed var(--sep); text-align: left; color: var(--accent); }
+.ph-add .i { width: 26px; height: 26px; flex: none; }
+.ph-add b { display: block; font-size: 15px; font-weight: 800; color: var(--label); }
+.ph-add small { display: block; margin-top: 1px; font-size: 12px; font-weight: 600; color: var(--label-3); }
+.ph-add:active { background: var(--s-low); }
+.ph-row { display: flex; align-items: center; gap: 12px; }
+.ph-thumb { width: 76px; height: 76px; flex: none; border-radius: 14px; overflow: hidden; background: var(--s-low); }
+.ph-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ph-thumb.missing::after { content: 'Bu telefonda yok'; display: grid; place-items: center; height: 100%; padding: 4px; font-size: 10px; font-weight: 700; text-align: center; color: var(--label-3); }
+.ph-thumb.missing img { display: none; }
+.ph-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ph-view { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: max(20px, env(safe-area-inset-top)) 12px max(20px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .92); animation: phIn .2s ease; }
+@keyframes phIn { from { opacity: 0; } }
+.ph-view img { max-width: 100%; max-height: 100%; border-radius: 10px; object-fit: contain; }
+.ph-view.out { opacity: 0; transition: opacity .2s; }
+.bill-row .tag .i { width: 13px; height: 13px; }
 
 /* 320 pt: iPhone SE 1 ya da SE 2'de Ekran Yakınlaştırma */
 @media (max-width: 359px) {

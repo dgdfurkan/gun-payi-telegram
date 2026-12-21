@@ -1,7 +1,7 @@
 // Ortak çekirdek: plan modeli, tekrar, etiketler ve doğrulama. Hem uygulama hem Worker kullanır.
 // Tarih ilkelleri dates.js, fatura dönemleri bills.js, hatırlatma zamanlaması jobs.js içinde.
 import { TZ_DEFAULT, DAY_NAMES, isDate, isTime, dayAdd, weekday, daysBetween, mondayOf, monthDays, addMonths, monthsBetween, monthKey, monthSuffix, dayLabel, dayAt, hmAt, zonedMs } from './dates.js';
-import { cleanBill, billSpan, isCycle, billLabel } from './bills.js';
+import { cleanBill, billSpan, isCycle, billLabel, MAX_AMOUNT } from './bills.js';
 import { movedTo } from './jobs.js';
 
 export * from './dates.js';
@@ -246,6 +246,9 @@ function cleanPatch(p) {
   if ('title' in p && typeof p.title === 'string' && p.title.trim()) out.title = p.title.trim().slice(0, 300);
   if ('snooze' in p) out.snooze = cleanSnooze(p.snooze);
   if ('doneOn' in p) out.doneOn = isDate(p.doneOn) ? p.doneOn : '';
+  // Fatura dönemi: tutar ve fotoğraf kimliği (fotoğrafın kendisi aynaya girmez)
+  if (p.amount != null && p.amount !== '') { const n = Math.round(Number(p.amount) * 100) / 100; if (n > 0 && n < MAX_AMOUNT) out.amount = n; }
+  if (typeof p.photo === 'string' && /^[a-z0-9]{6,40}$/.test(p.photo)) out.photo = p.photo;
   return out;
 }
 // Tamamlanmazsa tekrar hatırlat: { every: dakika (en çok 1 yıl), times: en çok 1000 } ya da null

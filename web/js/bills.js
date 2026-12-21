@@ -46,16 +46,43 @@ export function billTypeOf(text) {
 }
 
 const dayList = v => [...new Set((Array.isArray(v) ? v : []).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= 3650))].sort((a, b) => a - b).slice(0, 100);
-// { type, from, to: ayın günü, before: başlamadan N gün, after: bitişten N gün sonra, auto: kendiliğinden çekilir }
+// { type, from, to: ayın günü, before: başlamadan N gün, after: bitişten N gün sonra, auto: kendiliğinden çekilir,
+//   tgPhoto: dönemin fotoğrafı Telegram hatırlatmasıyla gelsin }
 export function cleanBill(v) {
   if (!v || typeof v !== 'object') return null;
   const from = Math.round(Number(v.from)), to = Math.round(Number(v.to ?? v.from));
   if (!(from >= 1 && from <= 31 && to >= 1 && to <= 31)) throw Error('Fatura günleri geçersiz.');
-  return { type: Object.hasOwn(BILL_TYPES, v.type) ? v.type : 'diger', from, to, before: dayList(v.before), after: dayList(v.after), auto: v.auto === true };
+  return { type: Object.hasOwn(BILL_TYPES, v.type) ? v.type : 'diger', from, to, before: dayList(v.before), after: dayList(v.after), auto: v.auto === true, tgPhoto: v.tgPhoto !== false };
 }
 export function newBill(type = 'diger', from = 10, to = 15, auto = Boolean(BILL_TYPES[type]?.auto)) {
   // Aralıkta her gün zaten hatırlatır; net günde ve otomatik çekimde bir gün önceden haber ver.
-  return { type, from, to, before: from === to || auto ? [1] : [], after: auto ? [] : [3], auto };
+  return { type, from, to, before: from === to || auto ? [1] : [], after: auto ? [] : [3], auto, tgPhoto: true };
+}
+
+// Dönem tutarı: "452,30", "1.234,56", "1234.5", "450 TL" → 452.3. Anlaşılmazsa NaN, boşsa null.
+export const MAX_AMOUNT = 100_000_000;
+export function parseAmount(v) {
+  let s = String(v ?? '').replace(/\s+/g, '').replace(/₺|tl$|try$/i, '');
+  if (!s) return null;
+  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (s.includes(',')) s = /^\d{1,3}(?:,\d{3})+$/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
+  else if (/^\d{1,3}(?:\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  if (!/^\d+(?:\.\d+)?$/.test(s)) return NaN;
+  const n = Math.round(Number(s) * 100) / 100;
+  return n > 0 && n < MAX_AMOUNT ? n : NaN;
+}
+// ₺452,30 · ₺1.250 (kuruş yoksa yazılmaz)
+export function moneyLabel(n) {
+  const [int, dec] = Number(n).toFixed(2).split('.');
+  return `₺${int.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${dec === '00' ? '' : ',' + dec}`;
+}
+// Bugünü kapsayan ya da sıradaki dönem (aralık bitmemişse o dönem)
+export function cycleNow(item, today) {
+  for (let i = -2; i <= 12 * (item.interval || 1) + 1; i++) {
+    const key = addMonths(monthKey(today), i);
+    if (isCycle(item, key) && billSpan(item.bill, key).end >= today) return key;
+  }
+  return '';
 }
 export const paidWord = bill => (bill.auto ? 'Çekildi' : 'Ödedim');
 // Aynı türden ikinci kayıt "Telefon faturası 2" olur; kullanıcı adı "İş hattı" gibi değiştirebilir.

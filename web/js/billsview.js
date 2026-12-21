@@ -1,10 +1,11 @@
 // Faturalar: ödenecekler, ödenenler ve dönem düzenleyici.
-import { cleanItem, uid, occurrence, openBills, patchOccurrence, donePatch, addMonths, monthKey, monthsBetween, daysBetween, isCycle, billSpan, firstCycle, newBill, cycleDays, spanLabel, billLabel, periodName, paidWord, shortDate, zonedMs, BILL_TYPES, BILL_GROUPS, freshBillTitle } from './core.js';
-import { get, commit, subscribe } from './store.js';
+import { cleanItem, uid, occurrence, openBills, patchOccurrence, donePatch, addMonths, monthKey, monthsBetween, daysBetween, isCycle, billSpan, firstCycle, newBill, cycleDays, spanLabel, billLabel, periodName, paidWord, shortDate, zonedMs, BILL_TYPES, BILL_GROUPS, freshBillTitle, parseAmount, moneyLabel, cycleNow } from './core.js';
+import { get, commit, subscribe, putPhoto, getPhoto, dropPhoto } from './store.js';
+import { shrinkPhoto, viewPhoto } from './photo.js';
 import { icon } from './icons.js';
 import { $, esc, haptic, toast, sheet, actions, confirmDanger } from './ui.js';
 import { today, tz } from './ctx.js';
-import { sync } from './api.js';
+import { sync, link } from './api.js';
 import { catOf } from './categories.js';
 import { tile, wheelHTML, bindWheel, intervalHTML, intervalOf, stepInput } from './pickers.js';
 
@@ -51,7 +52,7 @@ function row(o, t) {
   const ids = `data-id="${esc(o.id)}" data-origin="${esc(o.origin)}"`;
   return `<div class="task bill-row ${done ? 'done' : ''}">
     <button type="button" class="bill-open" data-b="edit" ${ids}>${tile(catOf(o))}
-      <span class="task-main"><span class="task-title">${esc(o.title)}</span><span class="tags"><span class="tag">${icon('cal')}${esc(spanLabel(o.date, o.end))}</span><span class="tag st ${st.cls}">${esc(st.text)}</span></span></span></button>
+      <span class="task-main"><span class="task-title">${esc(o.title)}</span><span class="tags"><span class="tag">${icon('cal')}${esc(spanLabel(o.date, o.end))}</span><span class="tag st ${st.cls}">${esc(st.text)}</span>${o.amount ? `<span class="tag">${esc(moneyLabel(o.amount))}</span>` : ''}${o.photo ? `<span class="tag" aria-label="Fotoğraflı">${icon('camera')}</span>` : ''}</span></span></button>
     <button type="button" class="pay-btn ${done || future ? 'quiet' : ''}" data-b="${done ? 'undo' : 'pay'}" ${ids}>${done ? 'Geri al' : paidWord(o.bill)}</button></div>`;
 }
 
@@ -118,6 +119,35 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
   const startDate = () => (saved && (Object.keys(saved.exceptions || {}).length || !daysTouched()) ? saved.date : billSpan(d.bill, firstCycle(d.bill, t)).start);
   const period = saved && origin && isCycle(saved, origin) ? occurrence(saved, origin) : null;
   const at = () => d.time || get().prefs.allDayTime;
+  // Bu dönemin tutarı ve fotoğrafı (isteğe bağlı). Listeden açılan dönem, yoksa bugünün ya da sıradaki dönem.
+  const cycleOf = () => (period ? origin : cycleNow({ ...d, date: startDate(), repeat: 'monthly' }, t));
+  const ex0 = saved?.exceptions?.[cycleOf()] || {};
+  const per = { amount: ex0.amount ? moneyLabel(ex0.amount).slice(1) : '', photo: ex0.photo || '', first: ex0.photo || '', added: [] };
+  let thumb = { id: '', url: '' }, stored = false;
+  function perHTML() {
+    const key = cycleOf();
+    if (!key) return '';
+    const { start, end } = billSpan(d.bill, key), tgOn = d.bill.tgPhoto !== false;
+    return `<div class="section-h">${esc(periodName(key))} faturası · ${esc(spanLabel(start, end))}</div>
+    <div class="group pad bill-per">
+      <label class="amount-in"><span class="cell-ic soft">${icon('card')}</span><input data-f="amount" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="Tutar" aria-label="Tutar" value="${esc(per.amount)}"><b>₺</b></label>
+      ${per.photo
+        ? `<div class="ph-row"><button type="button" class="ph-thumb" data-x="ph-view" aria-label="Fotoğrafı büyüt"><img alt="" data-thumb></button><div class="ph-acts"><button type="button" class="chip" data-x="ph-pick">${icon('camera')}Değiştir</button><button type="button" class="chip" data-x="ph-del">${icon('trash')}Kaldır</button></div></div>`
+        : `<button type="button" class="ph-add" data-x="ph-pick">${icon('camera')}<span><b>Fotoğraf ekle</b><small>Faturayı çek ya da galeriden seç</small></span></button>`}
+      <p class="pk-note">İkisi de isteğe bağlı; girmezsen hatırlatma her zamanki gibi gelir.${per.photo && tgOn ? (link() ? ' Fotoğraf Telegram hatırlatmasında görünür.' : ' Telegram’a bağlanınca fotoğraf hatırlatmayla gelir.') : ''}</p>
+      <input type="file" accept="image/*" data-file hidden>
+    </div>`;
+  }
+  async function paintThumb() {
+    const img = $('[data-thumb]', sh.body);
+    if (!img || !per.photo) return;
+    if (thumb.id !== per.photo) {
+      if (thumb.url) URL.revokeObjectURL(thumb.url);
+      const blob = await getPhoto(per.photo);
+      thumb = { id: per.photo, url: blob ? URL.createObjectURL(blob) : '' };
+    }
+    if (thumb.url) img.src = thumb.url; else img.closest('.ph-thumb')?.classList.add('missing');
+  }
 
   function nextReminders() {
     const temp = { ...d, date: startDate(), repeat: 'monthly', status: 'pending', exceptions: saved?.exceptions || {} };
@@ -148,6 +178,7 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
   const body = () => `<div class="form">
     <div class="ed-head">${tile(catOf(d), 'lg')}<input class="title-input" value="${esc(d.title)}" data-f="title" aria-label="Fatura adı" enterkeyhint="done"></div>
     ${same ? `<p class="section-f same-f">Zaten ${same} ${esc(BILL_TYPES[d.bill.type].label)} kaydın var. Adı ayırt etsin: ${sameHint(d.bill.type)} gibi.</p>` : ''}
+    ${perHTML()}
     ${period ? `<button type="button" class="big-btn ${period.status === 'done' ? 'soft' : ''}" data-x="paid">${icon(period.status === 'done' ? 'undo' : 'check')}${esc(spanLabel(period.date, period.end))} · ${period.status === 'done' ? 'Geri al' : paidWord(period.bill)}</button>` : ''}
     <div class="section-h">Ödeme günleri</div>
     <div class="group pad">
@@ -157,6 +188,7 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     </div>
     <div class="group">
       <label class="cell"><span class="cell-ic soft">${icon('sub')}</span><span class="cell-label">Otomatik çekiliyor<small>Süresi geçince gecikmiş sayılmaz</small></span><span class="switch"><input type="checkbox" data-auto ${d.bill.auto ? 'checked' : ''}><span></span></span></label>
+      <label class="cell"><span class="cell-ic soft">${icon('camera')}</span><span class="cell-label">Fotoğrafı Telegram’da gönder<small>Fotoğraf eklediğin dönemde hatırlatma fotoğrafla gelir</small></span><span class="switch"><input type="checkbox" data-tgphoto ${d.bill.tgPhoto !== false ? 'checked' : ''}><span></span></span></label>
       <button type="button" class="cell ${open === 'time' ? 'opened' : ''}" data-x="time"><span class="cell-ic soft">${icon('clock')}</span><span class="cell-label">Hatırlatma saati</span><span class="cell-value">${at()}</span>${icon('chevD', 'chev rot')}</button>
       ${open === 'time' ? `<div class="exp in">${wheelHTML(at())}</div>` : ''}
     </div>
@@ -170,13 +202,25 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
       <button type="button" class="cell danger" data-x="delete">Faturayı sil</button></div>` : ''}
   </div>`;
 
-  const sh = sheet({ title: saved ? 'Fatura' : 'Yeni fatura', right: saved ? 'Bitti' : 'Ekle', body: body(), onRight: () => save() });
-  const read = () => { d.title = $('[data-f=title]', sh.body).value; };
+  const sh = sheet({
+    title: saved ? 'Fatura' : 'Yeni fatura', right: saved ? 'Bitti' : 'Ekle', body: body(), onRight: () => save(),
+    onClose: () => {
+      if (!stored) for (const pid of per.added) dropPhoto(pid);
+      setTimeout(() => { if (thumb.url) URL.revokeObjectURL(thumb.url); }, 400);
+    },
+  });
+  const read = () => {
+    d.title = $('[data-f=title]', sh.body).value;
+    const a = $('[data-f=amount]', sh.body);
+    if (a) per.amount = a.value;
+  };
+  paintThumb();
   const rerender = () => {
     read();
     const y = sh.body.scrollTop;
     sh.body.innerHTML = body();
     sh.body.scrollTop = y;
+    paintThumb();
     if (open === 'time') bindWheel($('.exp', sh.body), v => {
       d.time = v;
       $('[data-x=time] .cell-value', sh.body).textContent = v;
@@ -184,8 +228,8 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     });
   };
   const setDays = (from, to) => {
-    const { type: kind, auto, before, after } = d.bill;
-    d.bill = ownDays ? { type: kind, auto, before, after, from, to } : newBill(kind, from, to, auto);
+    const { type: kind, auto, before, after, tgPhoto } = d.bill;
+    d.bill = ownDays ? { type: kind, auto, before, after, from, to, tgPhoto } : { ...newBill(kind, from, to, auto), tgPhoto };
   };
 
   sh.body.addEventListener('click', async e => {
@@ -212,6 +256,9 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     }
     if (b.dataset.int) { d.interval = intervalOf($('[data-intv]', sh.body).value, b.dataset.int); haptic(); return rerender(); }
     const x = b.dataset.x;
+    if (x === 'ph-pick') { $('[data-file]', sh.body)?.click(); return; }
+    if (x === 'ph-view') { if (thumb.url) viewPhoto(thumb.url); return; }
+    if (x === 'ph-del') { per.photo = ''; haptic(); return rerender(); }
     if (x === 'range') {
       if (range) return;
       range = true; anchor = d.bill.from;
@@ -239,12 +286,26 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
       toast('Fatura silindi', { label: 'Geri al', run: () => commit(s => { s.items = s.items.filter(i => i.id !== id).concat(before); }).then(() => sync()) });
     }
   });
-  sh.body.addEventListener('change', e => {
+  sh.body.addEventListener('change', async e => {
     if (e.target.dataset.intv !== undefined) { d.interval = intervalOf(e.target.value); rerender(); }
     if (e.target.dataset.auto !== undefined) {
       d.bill.auto = e.target.checked;
-      if (!ownDays) d.bill = newBill(d.bill.type, d.bill.from, d.bill.to, d.bill.auto);
+      if (!ownDays) d.bill = { ...newBill(d.bill.type, d.bill.from, d.bill.to, d.bill.auto), tgPhoto: d.bill.tgPhoto };
       haptic(); rerender();
+    }
+    if (e.target.dataset.tgphoto !== undefined) { d.bill.tgPhoto = e.target.checked; haptic(); rerender(); }
+    if (e.target.dataset.file !== undefined) {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        const blob = await shrinkPhoto(file);
+        const pid = uid();
+        await putPhoto(pid, blob);
+        per.added.push(pid);
+        per.photo = pid;
+        haptic('success'); rerender();
+      } catch (err) { toast(err.message || 'Fotoğraf eklenemedi.'); }
     }
   });
 
@@ -252,17 +313,33 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     read();
     if (!d.title.trim()) { toast('Fatura adı boş olamaz.'); return; }
     if (range && anchor !== null && !quiet) { toast('Aralığın son gününe de dokun.'); return; }
+    const amount = parseAmount(per.amount);
+    if (Number.isNaN(amount)) { toast('Tutarı anlayamadım. Örnek: 452,30'); return; }
     // Ödeme bilgisi bu sayfa açıkken Telegram'dan değişmiş olabilir; güncel hâli korunur.
     const cur = saved ? get().items.find(i => i.id === id) : null;
     if (saved && !cur) { sh.close(); return; }
     let item;
     try {
       item = cleanItem({ ...d, date: startDate(), repeat: 'monthly', exceptions: cur?.exceptions || {}, status: 'pending', updatedAt: new Date().toISOString() });
+      const key = period && isCycle(item, origin) ? origin : cycleNow(item, t);
+      if (key) {
+        const ex = { ...item.exceptions[key] };
+        delete ex.amount; delete ex.photo;
+        if (amount) ex.amount = amount;
+        if (per.photo) ex.photo = per.photo;
+        const exceptions = { ...item.exceptions };
+        if (Object.keys(ex).length) exceptions[key] = ex; else delete exceptions[key];
+        item = cleanItem({ ...item, exceptions });
+      }
     } catch (err) { toast(err.message); return; }
     await commit(s => {
       const i = s.items.findIndex(z => z.id === item.id);
       if (i >= 0) s.items[i] = item; else s.items.push(item);
     });
+    stored = true;
+    // Değişen ya da kaldırılan fotoğrafın eski kopyası telefondan silinir
+    for (const pid of [per.first, ...per.added]) if (pid && pid !== per.photo) dropPhoto(pid);
+    per.first = per.photo; per.added = [];
     haptic('success');
     sh.close();
     onSaved?.(item);

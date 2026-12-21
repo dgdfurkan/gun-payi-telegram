@@ -1,5 +1,5 @@
 // Telegram Bot API yardımcıları ve mesaj biçimleri.
-import { dayAt, dayAdd, planOn, summary, repeatLabel, remindersLabel, nagShort, dayLabel, exactDay, whenAt, hmAt, daysBetween, MONTHS, spanLabel, billRemindLabel, billSpan, monthKey, paidWord, DAY_NAMES, DAY_SHORT, shortDate, weekday, ALL_DAY } from '../web/js/core.js';
+import { dayAt, dayAdd, planOn, summary, repeatLabel, remindersLabel, nagShort, dayLabel, exactDay, whenAt, hmAt, daysBetween, MONTHS, spanLabel, billRemindLabel, billSpan, monthKey, paidWord, moneyLabel, DAY_NAMES, DAY_SHORT, shortDate, weekday, ALL_DAY } from '../web/js/core.js';
 import { emojiOf } from '../web/js/categories.js';
 import { nagLabel } from '../web/js/parse.js';
 
@@ -10,6 +10,15 @@ export async function tg(env, method, payload) {
   const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
   });
+  const data = await res.json().catch(() => ({}));
+  if (!data.ok) throw Error(`Telegram ${method}: ${data.description || res.status}`);
+  return data.result;
+}
+
+// Dosya yüklemeli çağrı (sendPhoto). Bot API ücretsizdir; fotoğraf bir kez yüklenir, sonra file_id ile gider.
+export async function tgForm(env, method, form) {
+  if (!env.BOT_TOKEN) throw Error('BOT_TOKEN ayarlı değil.');
+  const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, { method: 'POST', body: form });
   const data = await res.json().catch(() => ({}));
   if (!data.ok) throw Error(`Telegram ${method}: ${data.description || res.status}`);
   return data.result;
@@ -41,7 +50,7 @@ export const HELP = [
 export function reminderMessage(job, today) {
   const icon = emojiOf(job) === '•' ? '⏰' : emojiOf(job);
   const when = job.bill
-    ? spanLabel(job.date, job.end || job.date)
+    ? spanLabel(job.date, job.end || job.date) + (job.amount ? ` · ${moneyLabel(job.amount)}` : '')
     : [job.date && !(job.time && job.date === today) ? exactDay(job.date, today) : '', job.time].filter(Boolean).join(' ');
   return `${icon} <b>${esc(job.title)}</b>${when ? `\n${when}` : ''}`;
 }
@@ -104,7 +113,7 @@ export function dayList(items, day, today, offset = 0, prefs = undefined) {
   const list = planOn(items, day, today, prefs);
   const head = `<b>${esc(dayLabel(day, today))}</b> · ${shortDate(day)} ${DAY_NAMES[weekday(day)]}`;
   if (!list.length) return { text: `${head}\nBoş.`, list };
-  const rows = list.map((o, i) => `${o.status === 'done' ? '✓' : `${offset + i + 1}.`} ${o.at?.time || o.time ? (o.at?.time || o.time) + ' ' : ''}${o.status === 'done' ? '<s>' + esc(o.title) + '</s>' : esc(o.title) + (o.bill ? ` (${spanLabel(o.date, o.end)})` : '')}`);
+  const rows = list.map((o, i) => `${o.status === 'done' ? '✓' : `${offset + i + 1}.`} ${o.at?.time || o.time ? (o.at?.time || o.time) + ' ' : ''}${o.status === 'done' ? '<s>' + esc(o.title) + '</s>' : esc(o.title) + (o.bill ? ` (${spanLabel(o.date, o.end)}${o.amount ? ' · ' + moneyLabel(o.amount) : ''})` : '')}`);
   return { text: `${head}\n${rows.join('\n')}`, list };
 }
 
@@ -119,7 +128,7 @@ export function digestMessage(items, prefs, now) {
   const list = planOn(items, today, today, prefs).filter(o => o.status !== 'done');
   const hi = prefs.name ? `Günaydın ${esc(prefs.name)} ☀️` : 'Günaydın ☀️';
   if (!list.length) return `${hi}\nBugün planında bir şey yok.`;
-  return `${hi}\n<b>Bugün</b>\n` + list.map(o => `• ${o.at?.time || o.time ? (o.at?.time || o.time) + ' ' : ''}${esc(o.title)}${o.bill ? ` (${spanLabel(o.date, o.end)})` : ''}`).join('\n');
+  return `${hi}\n<b>Bugün</b>\n` + list.map(o => `• ${o.at?.time || o.time ? (o.at?.time || o.time) + ' ' : ''}${esc(o.title)}${o.bill ? ` (${spanLabel(o.date, o.end)}${o.amount ? ' · ' + moneyLabel(o.amount) : ''})` : ''}`).join('\n');
 }
 
 export { summary, dayAdd };

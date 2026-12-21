@@ -11,6 +11,7 @@
 | `web/js/jobs.js` | **Ortak:** hatırlatma zamanlaması (plan, tekrar, erteleme, fatura) tek yerde |
 | `web/js/move.js` | Açılış ekranını yenileme: veriyi eski simgeden yenisine kayıpsız taşıma |
 | `web/js/billsview.js` | Faturalar listesi ve fatura düzenleyici |
+| `web/js/photo.js` | Fatura fotoğrafını küçültme (JPEG) ve tam ekran bakış |
 | `web/js/parse.js` | **Ortak:** Türkçe doğal dil çözümleyici (kural tabanlı) |
 | `web/js/store.js` | IndexedDB durumu, sunucu olaylarını uygulama, yedek (eski schema 1 dahil) |
 | `web/js/api.js` | Telegram bağlantısı, senkron, test/duraklat |
@@ -41,14 +42,14 @@ IndexedDB `gun-payi` v1, store `local`, anahtar `state`:
 - **Plan:** `id, title, kind, date ('' = Yapılacaklar), time, endTime, repeat (none|daily|weekly|monthly|yearly), interval (her N), monthDay (kısa ayda kırpılan 29-31), weekdays, until, reminders, nag, bill, snooze, icon, status, exceptions{origin: {status,date,time,snooze,doneOn}}, note`.
 - **Hatırlatma değeri:** sayı = dakika (kesirli = saniye); `"M1"`, `"M1+4320"` = takvim ayı + dakika. `null` = saatli planda varsayılan, saatsiz planda yok. Saatsiz planın saati `prefs.allDayTime`.
 - **Erteleme:** `{until, at, for}`; tek seferlik planda `snooze`, tekrarlıda `exceptions[origin].snooze`. `for` o günkü tarih+saattir, plan taşınırsa erteleme geçersizleşir. `until` ≥ plan saati ise plan o ana taşınmış sayılır (saat ve tekrarlar oradan). Daha erkense yalnız `until`'e kadarki hatırlatmalar susar.
-- **Fatura:** `bill {type, from, to, before[], after[], auto}` (`type`: `BILL_TYPES` anahtarı, grubu `BILL_GROUPS`; aynı türden birden çok kayıt olabilir), `repeat: monthly`, `interval` = ayda bir. Dönem anahtarı başladığı ayın `YYYY-MM-01`'i; ödeme `exceptions[anahtar] = {status:'done', doneOn}`. Hatırlatma: `before` gün önce, aralıkta her gün, bitişten `after` gün sonra.
+- **Fatura:** `bill {type, from, to, before[], after[], auto, tgPhoto}` (`type`: `BILL_TYPES` anahtarı, grubu `BILL_GROUPS`; aynı türden birden çok kayıt olabilir), `repeat: monthly`, `interval` = ayda bir. Dönem anahtarı başladığı ayın `YYYY-MM-01`'i; ödeme `exceptions[anahtar] = {status:'done', doneOn}`; dönemin isteğe bağlı tutarı ve fotoğraf kimliği aynı yerde (`amount`, `photo`). Fotoğrafın kendisi telefonda IndexedDB `photo:<id>`; Telegram'a gidecekse sunucuda DO `ph:<id>:<n>` parçaları (`needPhotos` → `POST /api/photo`). Hatırlatma: `before` gün önce, aralıkta her gün, bitişten `after` gün sonra.
 - Tekrarlayan planda tek günlük değişiklik `exceptions` içinde tutulur. Bitiş saati başlangıçtan küçükse ertesi güne taşar (16:00–01:00 vardiya).
 - `prefs`: `name, timeZone, reminderDefaults, allDayTime, plannerMode, digest{on,time}, reviewDay, color, mode`.
 - Telegram bağlantı anahtarı `localStorage['gp-link']` içindedir, yedeğe girmez.
 
 ## Senkron protokolü
 
-1. Uygulama `POST /api/sync {proto: 3, cursor, items, prefs}` gönderir. Aynada ya da kuyrukta 5.7 alanı varken `proto` göndermeyen eski önbellek, 5.9 fatura türü varken `proto: 2` gönderen 5.8 uygulaması reddedilir (alanları silerdi ya da türü "Diğer"e çevirirdi).
+1. Uygulama `POST /api/sync {proto: 4, cursor, items, prefs}` gönderir. Aynada ya da kuyrukta 5.7 alanı varken `proto` göndermeyen eski önbellek, 5.9 fatura türü varken `proto: 2` gönderen 5.8 uygulaması, dönem tutarı/fotoğrafı ya da kapalı Telegram fotoğraf tiki varken `proto: 3` gönderen 5.9 uygulaması reddedilir (alanları silerdi ya da türü "Diğer"e çevirirdi).
 2. Sunucuda `cursor`'dan yeni olay varsa (Telegram/Kısayol ekledi, tamamlandı…) yalnız olayları döner; uygulama uygular, cursor'u ilerletir, tekrar gönderir.
 3. Olay kalmayınca sunucu plan aynasını değiştirir, alarmı yeniden kurar.
 
