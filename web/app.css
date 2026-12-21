@@ -673,6 +673,32 @@ html.sheet-open #toast { bottom: calc(var(--safe-b) + 18px); }
 .ph-view img { max-width: 100%; max-height: 100%; border-radius: 10px; object-fit: contain; }
 .ph-view.out { opacity: 0; transition: opacity .2s; }
 .bill-row .tag .i { width: 13px; height: 13px; }
+/* Kırpma: belge tarayıcısı gibi sarı çerçeve */
+html.dc-open, html.dc-open body { overflow: hidden; }
+.dc { position: fixed; inset: 0; z-index: 220; display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); background: #000; color: #fff; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; animation: phIn .2s ease; }
+.dc.out { opacity: 0; transition: opacity .18s; }
+.dc-bar { display: flex; align-items: center; justify-content: space-between; height: 52px; padding: 0 6px; flex: none; }
+.dc-bar h2 { margin: 0; font-size: 17px; font-weight: 800; }
+.dc-bar button { min-width: 84px; height: 44px; padding: 0 12px; font-size: 16px; font-weight: 600; color: #fff; text-align: left; }
+.dc-bar .strong { color: #FFD60A; font-weight: 800; text-align: right; }
+.dc-bar button:disabled { opacity: .45; }
+.dc-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
+.dc-img { position: absolute; display: block; }
+.dc-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dc-svg .dim { fill: rgba(0, 0, 0, .58); }
+.dc-svg .frame { fill: rgba(255, 214, 10, .13); stroke: #FFD60A; stroke-width: 2.5; stroke-linejoin: round; }
+.dc-svg .mid rect { fill: #FFD60A; stroke: rgba(0, 0, 0, .35); stroke-width: 1; }
+.dc-svg .mid rect.act { fill: #fff; }
+.dc-svg .corner circle { fill: rgba(255, 214, 10, .28); stroke: #FFD60A; stroke-width: 3; transition: r .12s; }
+.dc-loupe { position: absolute; left: 0; top: 0; width: 112px; height: 112px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 8px 24px rgba(0, 0, 0, .55); pointer-events: none; opacity: 0; transform: scale(.6); transition: opacity .12s, transform .12s; }
+.dc-loupe.on { opacity: 1; transform: none; }
+.dc-wait { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 20px; text-align: center; font-weight: 700; color: rgba(255, 255, 255, .75); }
+.dc-hint { flex: none; margin: 0; padding: 8px 20px 0; min-height: 26px; text-align: center; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .72); }
+.dc-tools { flex: none; display: flex; justify-content: space-around; padding: 8px 10px 12px; }
+.dc-tools button { display: grid; justify-items: center; gap: 4px; min-width: 88px; padding: 8px 4px; border-radius: 14px; font-size: 12px; font-weight: 700; color: #fff; }
+.dc-tools button .i { width: 26px; height: 26px; }
+.dc-tools button.on { color: #FFD60A; }
+.dc-tools button:active { background: rgba(255, 255, 255, .12); }
 
 /* 320 pt: iPhone SE 1 ya da SE 2'de Ekran Yakınlaştırma */
 @media (max-width: 359px) {

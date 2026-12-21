@@ -6,6 +6,7 @@ import { itemsOn, jobsFor, remindersLabel, repeatLabel, cleanItem, patchOccurren
 import { VERSION } from '../web/js/version.js';
 import { readMove, checkLossless } from '../web/js/move.js';
 import { stepValue, holdDelay } from '../web/js/pickers.js';
+import { squareToQuad, warpData, findPaper, convex, rotateQuad, quadSize, fullQuad, sameQuad } from '../web/js/photo.js';
 
 const item = (x = {}) => cleanItem({ id: 'a', title: 'Spor', date: '2026-11-18', time: '09:00', repeat: 'none', weekdays: [], ...x });
 
@@ -191,4 +192,52 @@ test('fatura tutarı: Türkçe yazım okunur, kısa gösterilir, dönemde saklan
   assert.equal(cycleNow(item, '2026-12-21'), '2027-01-01', 'bitince sıradaki');
   const patched = patchOccurrence(item, '2026-12-01', { status: 'done', doneOn: '2026-12-12' });
   assert.equal(patched.exceptions['2026-12-01'].photo, 'ph1abc', 'ödeyince tutar ve fotoğraf kalır');
+});
+
+// Koyu zeminde eğik duran açık renkli fatura, üstünde koyu yazı satırları
+function paperScene(W, H, P, { floor = 55, paper = 235 } = {}) {
+  const data = new Uint8ClampedArray(W * H * 4);
+  const inside = (x, y) => P.every((A, i) => { const B = P[(i + 1) % 4]; return (B[0] - A[0]) * (y - A[1]) - (B[1] - A[1]) * (x - A[0]) >= 0; });
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, inP = inside(x + 0.5, y + 0.5);
+    const v = inP ? (y % 14 < 3 && x > 60 && x < 130 ? 40 : paper) : floor + ((x * 7 + y * 13) % 20);
+    data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = 255;
+  }
+  return { data, width: W, height: H };
+}
+
+test('kırpma: dört köşe dönüşümü, eğik faturayı düzleştirme, döndürme', () => {
+  const q = [[10, 20], [90, 15], [95, 80], [5, 85]];
+  const [a, b, c, d, e, f, g, h] = squareToQuad(q);
+  const at = (u, v) => { const den = g * u + h * v + 1; return [(a * u + b * v + c) / den, (d * u + e * v + f) / den]; };
+  [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([u, v], i) => { const p = at(u, v); assert.ok(Math.hypot(p[0] - q[i][0], p[1] - q[i][1]) < 1e-9, `köşe ${i}`); });
+  assert.ok(convex(q) && !convex([q[0], q[2], q[1], q[3]]), 'çapraz dörtgen olmaz');
+  assert.ok(!convex([[0, 0], [10, 0], [10, 10], [0, 10]], 20), 'çok küçük kenar olmaz');
+
+  const P = [[40, 30], [165, 45], [150, 235], [30, 220]];
+  const img = paperScene(200, 260, P);
+  const [W, H] = quadSize(P, 400);
+  assert.deepEqual([W, H], [126, 191], 'boy karşılıklı kenarların uzunundan');
+  const out = warpData(img, P, W, H);
+  for (let y = 1; y < H - 1; y++) for (const x of [1, W - 2]) assert.ok(out[(y * W + x) * 4] > 150, 'kenarda zemin kalmaz');
+  assert.equal(out[3], 255);
+  assert.deepEqual(quadSize(P, 100), [66, 100], 'en uzun kenar sınırlanır');
+  assert.ok(sameQuad(rotateQuad(fullQuad(100, 50), 50), fullQuad(50, 100)), 'döndürünce tam kare yine tam kare');
+  const r4 = [0, 1, 2, 3].reduce(([qq, w, hh]) => [rotateQuad(qq, hh), hh, w], [P, 200, 260])[0];
+  assert.ok(sameQuad(r4, P, 1e-9), 'dört çeyrek tur başa döner');
+});
+
+test('kırpma: faturanın kenarı bulunur, emin değilse çerçeve tüm fotoğraf kalır', () => {
+  const P = [[40, 30], [165, 45], [150, 235], [30, 220]];
+  const found = findPaper(paperScene(200, 260, P));
+  assert.ok(found, 'koyu zeminde bulunur');
+  found.forEach((p, i) => assert.ok(Math.hypot(p[0] - P[i][0], p[1] - P[i][1]) < 2, `köşe ${i}: ${p} ~ ${P[i]}`));
+  const tall = [[60, 0], [140, 0], [140, 260], [60, 260]];
+  const long = findPaper(paperScene(200, 260, tall));
+  assert.ok(long, 'boydan boya uzun fatura da bulunur');
+  long.forEach((p, i) => assert.ok(Math.hypot(p[0] - tall[i][0], p[1] - tall[i][1]) < 2));
+  assert.equal(findPaper(paperScene(200, 260, P, { floor: 225 })), null, 'zemin de açıksa tahmin etmez');
+  assert.equal(findPaper(paperScene(200, 260, [[95, 120], [105, 120], [105, 130], [95, 130]])), null, 'küçük parlak leke fatura sayılmaz');
+  const flat = { data: new Uint8ClampedArray(200 * 260 * 4).fill(200), width: 200, height: 260 };
+  assert.equal(findPaper(flat), null, 'düz renk');
 });

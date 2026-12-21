@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **21 Aralık 2026**. Sürüm **5.10.0**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **21 Aralık 2026**. Sürüm **5.11.0**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,14 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 5.11
+
+- **Fatura fotoğrafını kırpma (`web/js/crop.js`):** fotoğraf seçilince (ve eklenmiş fotoğrafta "Kırp" ile) iPhone'un belge tarayıcısı gibi siyah ekran: sarı dörtgen, köşelerde halka, kenar ortalarında tutamaç. Köşe serbest sürüklenir; eğik çekilen fatura düz belgeye açılır (perspektif düzeltme, `photo.js`: `squareToQuad`, `warpData`). Kenar tutamacı kenarı yalnız içe/dışa kaydırır (sağı solu kesmek için). Köşe tutulurken 2,4 kat büyüteç parmağın üstünde, yer yoksa yanında. Dörtgen dışbükey kalmazsa ya da kenar 36 pt'den kısalırsa hareket yok sayılır.
+- **Kenar bulma (`findPaper`):** 320 px kopyada Otsu eşiği, en büyük açık bölge, x+y / x−y uç noktalarından dört köşe, 1 px içeri (masa görünmesin). Bölge küçük, her yeri kaplıyor, dörtgene benzemiyor ya da zeminle farkı azsa tahmin yok, çerçeve tüm fotoğraf. Alt çubuk: Döndür (çeyrek tur), Kenarları bul, Tamamı.
+- Kırpılmamış asıl dosya düzenleyici açıkken bellekte tutulur; "Kırp" aynı oturumda kesilen yerleri geri getirir. Önceden kaydedilmiş fotoğraf kırpılmış hâliyle açılır. Her kırpma yeni fotoğraf kimliği alır (sunucu ve Telegram eski `file_id`'yi kullanmasın); eskisi kaydedince silinir. Vazgeç: fotoğraf eklenmez.
+- Çalışma tuvali en uzun kenar 2048, sonuç en uzun kenar 1600 JPEG. CSS adları `dc-*` (profil fotoğrafının `.crop` sınıflarıyla çakışmasın).
+- `npm test`: 115 test.
 
 ## 5.10
 

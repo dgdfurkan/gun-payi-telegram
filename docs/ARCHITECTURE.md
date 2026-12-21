@@ -11,7 +11,8 @@
 | `web/js/jobs.js` | **Ortak:** hatırlatma zamanlaması (plan, tekrar, erteleme, fatura) tek yerde |
 | `web/js/move.js` | Açılış ekranını yenileme: veriyi eski simgeden yenisine kayıpsız taşıma |
 | `web/js/billsview.js` | Faturalar listesi ve fatura düzenleyici |
-| `web/js/photo.js` | Fatura fotoğrafını küçültme (JPEG) ve tam ekran bakış |
+| `web/js/photo.js` | Fatura fotoğrafı: okuma, döndürme, perspektif düzeltme, kâğıdın kenarını bulma, küçültme (JPEG) |
+| `web/js/crop.js` | Kırpma ekranı: sarı çerçeve, köşe/kenar tutamaçları, büyüteç |
 | `web/js/parse.js` | **Ortak:** Türkçe doğal dil çözümleyici (kural tabanlı) |
 | `web/js/store.js` | IndexedDB durumu, sunucu olaylarını uygulama, yedek (eski schema 1 dahil) |
 | `web/js/api.js` | Telegram bağlantısı, senkron, test/duraklat |

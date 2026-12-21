@@ -63,3 +63,4 @@ Güncellik: **22 Kasım 2026**. Son istek, eski briefteki çelişen tercihin ön
 | Girildiyse Telegram'da fotoğraf bildirimde görünsün, tutar da yazsın | Hatırlatma fotoğraflı mesaj olur, altyazıda tutar ve düğmeler. |
 | Ücretsiz olsun | Telegram Bot API ve Durable Object depolaması; ek hizmet yok. |
 | Fotoğrafın Telegram'a gidip gitmeyeceği için tik | "Fotoğrafı Telegram'da gönder" (fatura başına, varsayılan açık). |
+| Fotoğrafın sağını solunu kırpayım, iPhone'un belge tarayıcısındaki sarı dört kenar gibi | Fotoğraf seçilince sarı çerçeveli kırpma ekranı: köşeler ve kenarlar sürüklenir, eğik fatura düzelir, kenarlar kendiliğinden bulunur; sonradan "Kırp". |

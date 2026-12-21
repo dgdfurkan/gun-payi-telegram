@@ -1,7 +1,8 @@
 // Faturalar: ödenecekler, ödenenler ve dönem düzenleyici.
 import { cleanItem, uid, occurrence, openBills, patchOccurrence, donePatch, addMonths, monthKey, monthsBetween, daysBetween, isCycle, billSpan, firstCycle, newBill, cycleDays, spanLabel, billLabel, periodName, paidWord, shortDate, zonedMs, BILL_TYPES, BILL_GROUPS, freshBillTitle, parseAmount, moneyLabel, cycleNow } from './core.js';
 import { get, commit, subscribe, putPhoto, getPhoto, dropPhoto } from './store.js';
-import { shrinkPhoto, viewPhoto } from './photo.js';
+import { viewPhoto } from './photo.js';
+import { editPhoto } from './crop.js';
 import { icon } from './icons.js';
 import { $, esc, haptic, toast, sheet, actions, confirmDanger } from './ui.js';
 import { today, tz } from './ctx.js';
@@ -122,7 +123,16 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
   // Bu dönemin tutarı ve fotoğrafı (isteğe bağlı). Listeden açılan dönem, yoksa bugünün ya da sıradaki dönem.
   const cycleOf = () => (period ? origin : cycleNow({ ...d, date: startDate(), repeat: 'monthly' }, t));
   const ex0 = saved?.exceptions?.[cycleOf()] || {};
-  const per = { amount: ex0.amount ? moneyLabel(ex0.amount).slice(1) : '', photo: ex0.photo || '', first: ex0.photo || '', added: [] };
+  // src: bu oturumda çekilen fotoğrafın kırpılmamış hâli; yeniden kırpınca kesilen yerler geri gelir.
+  const per = { amount: ex0.amount ? moneyLabel(ex0.amount).slice(1) : '', photo: ex0.photo || '', first: ex0.photo || '', added: [], src: null };
+  // Kırpılan fotoğraf yeni kimlik alır (sunucu ve Telegram eskisini yeniden kullanmasın)
+  async function keepPhoto(res, source) {
+    const pid = uid();
+    await putPhoto(pid, res.blob);
+    per.added.push(pid);
+    per.photo = pid;
+    per.src = { id: pid, blob: source, state: res.state };
+  }
   let thumb = { id: '', url: '' }, stored = false;
   function perHTML() {
     const key = cycleOf();
@@ -132,8 +142,8 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     <div class="group pad bill-per">
       <label class="amount-in"><span class="cell-ic soft">${icon('card')}</span><input data-f="amount" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="Tutar" aria-label="Tutar" value="${esc(per.amount)}"><b>₺</b></label>
       ${per.photo
-        ? `<div class="ph-row"><button type="button" class="ph-thumb" data-x="ph-view" aria-label="Fotoğrafı büyüt"><img alt="" data-thumb></button><div class="ph-acts"><button type="button" class="chip" data-x="ph-pick">${icon('camera')}Değiştir</button><button type="button" class="chip" data-x="ph-del">${icon('trash')}Kaldır</button></div></div>`
-        : `<button type="button" class="ph-add" data-x="ph-pick">${icon('camera')}<span><b>Fotoğraf ekle</b><small>Faturayı çek ya da galeriden seç</small></span></button>`}
+        ? `<div class="ph-row"><button type="button" class="ph-thumb" data-x="ph-view" aria-label="Fotoğrafı büyüt"><img alt="" data-thumb></button><div class="ph-acts"><button type="button" class="chip" data-x="ph-crop">${icon('crop')}Kırp</button><button type="button" class="chip" data-x="ph-pick">${icon('camera')}Değiştir</button><button type="button" class="chip" data-x="ph-del">${icon('trash')}Kaldır</button></div></div>`
+        : `<button type="button" class="ph-add" data-x="ph-pick">${icon('camera')}<span><b>Fotoğraf ekle</b><small>Faturayı çek ya da galeriden seç, sonra kenarlarını kırp</small></span></button>`}
       <p class="pk-note">İkisi de isteğe bağlı; girmezsen hatırlatma her zamanki gibi gelir.${per.photo && tgOn ? (link() ? ' Fotoğraf Telegram hatırlatmasında görünür.' : ' Telegram’a bağlanınca fotoğraf hatırlatmayla gelir.') : ''}</p>
       <input type="file" accept="image/*" data-file hidden>
     </div>`;
@@ -259,6 +269,16 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     if (x === 'ph-pick') { $('[data-file]', sh.body)?.click(); return; }
     if (x === 'ph-view') { if (thumb.url) viewPhoto(thumb.url); return; }
     if (x === 'ph-del') { per.photo = ''; haptic(); return rerender(); }
+    if (x === 'ph-crop') {
+      const fresh = per.src?.id === per.photo;
+      const source = fresh ? per.src.blob : await getPhoto(per.photo);
+      if (!source) { toast('Bu fotoğraf bu telefonda yok.'); return; }
+      try {
+        const res = await editPhoto(source, fresh ? per.src.state : null);
+        if (res) { await keepPhoto(res, source); rerender(); }
+      } catch (err) { toast(err.message || 'Fotoğraf kırpılamadı.'); }
+      return;
+    }
     if (x === 'range') {
       if (range) return;
       range = true; anchor = d.bill.from;
@@ -299,12 +319,10 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
       e.target.value = '';
       if (!file) return;
       try {
-        const blob = await shrinkPhoto(file);
-        const pid = uid();
-        await putPhoto(pid, blob);
-        per.added.push(pid);
-        per.photo = pid;
-        haptic('success'); rerender();
+        const res = await editPhoto(file);
+        if (!res) return;
+        await keepPhoto(res, file);
+        rerender();
       } catch (err) { toast(err.message || 'Fotoğraf eklenemedi.'); }
     }
   });
