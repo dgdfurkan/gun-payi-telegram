@@ -639,6 +639,8 @@ html.sheet-open #toast { bottom: calc(var(--safe-b) + 18px); }
 .same-f { margin: 4px 0 6px; }
 .bill-kind { margin-bottom: 12px; }
 .bd-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px 0; margin-bottom: 8px; }
+.bd-h { margin: 0 2px 4px; font-size: 12px; font-weight: 800; color: var(--label-2); }
+.bd:disabled { opacity: .28; }
 .bd { height: 38px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .bd.in-range { background: var(--accent-soft); color: var(--accent); }
 .bd.edge { background: var(--grad); color: #fff; font-weight: 800; }

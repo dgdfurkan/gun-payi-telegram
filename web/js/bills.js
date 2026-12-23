@@ -112,6 +112,18 @@ export function firstCycle(bill, today) {
   }
   return addMonths(cur, 1);
 }
+// Ödeme günleri değişince kayıtlı dönemler (ödendi, tutar, fotoğraf) en yakın yeni döneme taşınır:
+// 10–15 Ocak → 28 Aralık – 5 Ocak. Yoksa ödenmiş "10–15 Aralık", yaklaşan "28 Aralık – 5 Ocak"ı da ödenmiş sayardı.
+export function moveDays(item, bill, today) {
+  const old = item.bill, entries = Object.entries(item.exceptions || {});
+  if (old.from === bill.from && old.to === bill.to) return { date: item.date, shift: 0, exceptions: item.exceptions || {} };
+  const diff = bill.from - old.from, near = diff > 15 ? -1 : diff < -15 ? 1 : 0;
+  const start = monthKey(item.date), begun = billSpan(old, start).start <= today;
+  const planned = !begun && start !== firstCycle(old, today); // bilerek ileri bir aydan başlatılmış
+  const key = planned || (begun && entries.length) ? addMonths(start, near) : firstCycle(bill, today);
+  const shift = begun ? near : monthsBetween(start, key);
+  return { date: billSpan(bill, key).start, shift, exceptions: Object.fromEntries(entries.map(([k, ex]) => [addMonths(k, shift), ex])) };
+}
 // Dönemin hatırlatma günleri: önce, aralıktaki her gün, bitişten sonra
 export function cycleDays(bill, key) {
   const { start, end } = billSpan(bill, key);
@@ -140,6 +152,8 @@ export function spanLabel(start, end) {
 export function billLabel(item) {
   const { from, to } = item.bill, n = item.interval || 1;
   const every = n === 1 ? 'Her ay' : n === 12 ? 'Yılda bir' : `${n} ayda bir`;
+  // 28 → 5: aralık bir sonraki ayda biter
+  if (to < from) return `${n === 1 ? 'Her ayın' : `${every}, ayın`} ${from === 31 ? 'son günü' : `${from}'${monthSuffix(from)}`} ile sonraki ayın ${to}'${monthSuffix(to)} arası`;
   if (from !== to) return `${every} ${from}–${to} arası`;
   if (from === 31) return `${every}, ayın son günü`;
   return n === 1 ? `Her ayın ${from}'${monthSuffix(from)}` : `${every}, ayın ${from}'${monthSuffix(from)}`;

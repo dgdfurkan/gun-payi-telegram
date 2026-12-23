@@ -284,3 +284,21 @@ test('yeni fatura türleri ve aynı türden ikinci kayıt', async () => {
   assert.equal(p("Kasko her ayın 3'ü").title, 'Kasko');
   assert.equal(p("Netflixe her ayın 1'inde para gidiyor").title, 'Netflix aboneliği');
 });
+
+test('fatura aralığı sonraki ayda biter: "28\'i ile bir sonraki ayın 5\'i arası"', () => {
+  const b = t => { const r = p(t); return r.bill ? [r.title, r.bill.from, r.bill.to, r.date] : null; };
+  const want = ['Elektrik faturası', 28, 5, '2026-11-28'];
+  for (const t of [
+    "Elektrik faturası her ayın 28'i ile bir sonraki ayın 5'i arası", "elektrik faturası bir ayın 28'i ile bir sonraki ayın 5'i arasındadır",
+    "Elektrik faturası her ayın 28'inden sonraki ayın 5'ine kadar", "elektrik faturası 28'inden gelecek ayın 5'ine kadar",
+    "elektrik faturası ayın 28'inde başlıyor, öbür ayın 5'inde bitiyor", "elektrik faturası her ayın yirmi sekizi ile diğer ayın beşi arası",
+    "elektrik faturası 28'i bir sonraki ayın 5'i arası", 'Elektrik faturası 28 Kasım ile 5 Aralık arası', "elektrik faturası 28 kasım'dan 5 aralığa kadar", "elektrik faturası kasımın 28'i ile aralığın 5'i arası",
+  ]) assert.deepEqual(b(t), want, t);
+  assert.deepEqual(b("Kira ayın sonundan sonraki ayın 5'ine kadar"), ['Kira', 31, 5, '2026-11-30']);
+  assert.deepEqual(b("Su faturası ayın 15'inden sonraki ayın 15'ine kadar"), ['Su faturası', 15, 14, '2026-11-15'], 'dönemler üst üste binmez');
+  assert.deepEqual(b('Kira 28 Mart ile 5 Nisan arası'), ['Kira', 28, 5, '2027-03-28'], 'söylenen aydan başlar');
+  assert.equal(b('28 Aralık ile 5 Ocak arası tatil'), null);
+  // Tek seferlik: her ay tekrar etmez, "gelecek ay" bu ay sanılmaz
+  const one = p("gelecek ayın 25'inde elektrik faturasını öde");
+  assert.deepEqual([one.title, one.date, one.repeat, one.bill], ['Elektrik faturasını öde', '2026-12-25', 'none', null]);
+});

@@ -1,5 +1,5 @@
 // Faturalar: ödenecekler, ödenenler ve dönem düzenleyici.
-import { cleanItem, uid, occurrence, openBills, patchOccurrence, donePatch, addMonths, monthKey, monthsBetween, daysBetween, isCycle, billSpan, firstCycle, newBill, cycleDays, spanLabel, billLabel, periodName, paidWord, shortDate, zonedMs, BILL_TYPES, BILL_GROUPS, freshBillTitle, parseAmount, moneyLabel, cycleNow } from './core.js';
+import { cleanItem, uid, occurrence, openBills, patchOccurrence, donePatch, addMonths, monthKey, monthsBetween, daysBetween, isCycle, billSpan, firstCycle, moveDays, newBill, cycleDays, spanLabel, billLabel, periodName, paidWord, shortDate, monthSuffix, zonedMs, BILL_TYPES, BILL_GROUPS, freshBillTitle, parseAmount, moneyLabel, cycleNow } from './core.js';
 import { get, commit, subscribe, putPhoto, getPhoto, dropPhoto } from './store.js';
 import { viewPhoto } from './viewer.js';
 import { editPhoto } from './crop.js';
@@ -116,13 +116,21 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
   const same = saved ? 0 : get().items.filter(i => i.bill?.type === d.bill.type).length;
   // Kullanıcı hatırlatma günlerine dokunmadıkça varsayılanlar seçime göre değişir.
   let ownDays = Boolean(saved || draft);
-  const daysTouched = () => !saved || d.bill.from !== saved.bill.from || d.bill.to !== saved.bill.to;
-  const startDate = () => (saved && (Object.keys(saved.exceptions || {}).length || !daysTouched()) ? saved.date : billSpan(d.bill, firstCycle(d.bill, t)).start);
+  // Günler değişirse kayıtlı dönemler de taşınır (moveDays); ekran hep kaydedilecek hâli gösterir.
+  const sameDays = b => b && b.from === d.bill.from && b.to === d.bill.to;
+  const live = (from = saved) => {
+    const m = from ? moveDays(from, d.bill, t) : { shift: 0, exceptions: {}, date: draft?.date && sameDays(draft.bill) ? draft.date : billSpan(d.bill, firstCycle(d.bill, t)).start };
+    return { shift: m.shift, item: { ...d, date: m.date, exceptions: m.exceptions, repeat: 'monthly', status: 'pending' } };
+  };
   const period = saved && origin && isCycle(saved, origin) ? occurrence(saved, origin) : null;
   const at = () => d.time || get().prefs.allDayTime;
   // Bu dönemin tutarı ve fotoğrafı (isteğe bağlı). Listeden açılan dönem, yoksa bugünün ya da sıradaki dönem.
-  const cycleOf = () => (period ? origin : cycleNow({ ...d, date: startDate(), repeat: 'monthly' }, t));
-  const ex0 = saved?.exceptions?.[cycleOf()] || {};
+  const cycleIn = ({ item, shift }) => {
+    const own = period ? addMonths(origin, shift) : '';
+    return own && isCycle(item, own) ? own : cycleNow(item, t);
+  };
+  const cycleOf = () => cycleIn(live());
+  const key0 = cycleOf(), ex0 = saved?.exceptions?.[key0] || {};
   // src: bu oturumda çekilen fotoğrafın kırpılmamış hâli; yeniden kırpınca kesilen yerler geri gelir.
   const per = { amount: ex0.amount ? moneyLabel(ex0.amount).slice(1) : '', photo: ex0.photo || '', first: ex0.photo || '', added: [], src: null };
   // Kırpılan fotoğraf yeni kimlik alır (sunucu ve Telegram eskisini yeniden kullanmasın)
@@ -160,7 +168,7 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
   }
 
   function nextReminders() {
-    const temp = { ...d, date: startDate(), repeat: 'monthly', status: 'pending', exceptions: saved?.exceptions || {} };
+    const temp = live().item;
     for (let i = -1; i <= 12 * d.interval + 1; i++) {
       const key = addMonths(monthKey(t), i);
       if (monthsBetween(temp.date, key) < 0 || !isCycle(temp, key) || occurrence(temp, key).status !== 'pending') continue;
@@ -173,23 +181,27 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     }
     return '';
   }
+  // Aralık bir sonraki ayda bitebilir (28 → 5): ikinci bölüm o ayın günleridir.
   function dayGrid() {
-    const { from, to } = d.bill;
-    const within = n => (from <= to ? n >= from && n <= to : n >= from || n <= to);
-    const cls = n => [within(n) && 'in-range', n === from && 'edge start', n === to && 'edge end', n === anchor && 'anchor'].filter(Boolean).join(' ');
-    return `<div class="bd-grid">${Array.from({ length: 31 }, (_, i) => `<button type="button" class="bd ${cls(i + 1)}" data-day="${i + 1}">${i + 1}</button>`).join('')}</div>
-      <p class="pk-note">${!range ? 'Faturanın günü. 31 seçersen kısa aylarda ayın son günü olur.' : anchor ? `Başlangıç ${anchor}. Şimdi bitiş gününe dokun.` : 'Önce ilk güne, sonra son güne dokun. Sonraki aya taşabilir (25 → 5).'}</p>`;
+    const { from, to } = d.bill, wrap = to < from;
+    const grid = (count, cls, next) => `<div class="bd-grid">${Array.from({ length: count }, (_, i) => `<button type="button" class="bd ${cls(i + 1).filter(Boolean).join(' ')}" data-day="${i + 1}"${next ? ` data-next aria-label="Sonraki ayın ${i + 1}'${monthSuffix(i + 1)}"${i + 1 >= from ? ' disabled' : ''}` : ''}>${i + 1}</button>`).join('')}</div>`;
+    const first = grid(31, n => [n >= from && (wrap || n <= to) && 'in-range', n === from && 'edge start', n === to && !wrap && 'edge end', n === anchor && 'anchor']);
+    if (!range) return `${first}<p class="pk-note">Faturanın günü. 31 seçersen kısa aylarda ayın son günü olur.</p>`;
+    const second = grid(wrap ? Math.max(14, Math.ceil(to / 7) * 7) : 14, n => [wrap && n <= to && 'in-range', wrap && n === to && 'edge end'], true);
+    return `<div class="bd-h">Ayın günleri</div>${first}<div class="bd-h">Bir sonraki ayın günleri</div>${second}
+      <p class="pk-note">${anchor ? `Başlangıç ayın ${anchor}'${monthSuffix(anchor)}. Şimdi bitiş gününe dokun; sonraki aya geçiyorsa alttakilerden seç.` : `<b>${esc(billLabel(d))}.</b> Değiştirmek için önce ilk güne, sonra son güne dokun.`}</p>`;
   }
   function dayChips(key, presets) {
     const list = d.bill[key], all = [...new Set([...presets, ...list])].sort((a, b) => a - b);
     return `<div class="picker-row">${all.map(n => `<button type="button" class="chip ${list.includes(n) ? 'on' : ''}" data-list="${key}" data-n="${n}">${n} gün</button>`).join('')}<button type="button" class="chip ${list.length ? '' : 'on'}" data-list="${key}" data-n="0">Yok</button></div>
       <div class="rem-custom"><span class="rc-l">Özel</span><button type="button" class="rc-b" data-step="-1" aria-label="Azalt">${icon('minus')}</button><input type="number" inputmode="numeric" min="1" max="3650" value="10" data-dn aria-label="Gün"><button type="button" class="rc-b" data-step="1" aria-label="Artır">${icon('plus')}</button><span class="rc-l">gün</span><button type="button" class="rc-add" data-add="${key}">Ekle</button></div>`;
   }
+  const liveSpan = () => { const { start, end } = billSpan(d.bill, cycleOf()); return spanLabel(start, end); };
   const body = () => `<div class="form">
     <div class="ed-head">${tile(catOf(d), 'lg')}<input class="title-input" value="${esc(d.title)}" data-f="title" aria-label="Fatura adı" enterkeyhint="done"></div>
     ${same ? `<p class="section-f same-f">Zaten ${same} ${esc(BILL_TYPES[d.bill.type].label)} kaydın var. Adı ayırt etsin: ${sameHint(d.bill.type)} gibi.</p>` : ''}
     ${perHTML()}
-    ${period ? `<button type="button" class="big-btn ${period.status === 'done' ? 'soft' : ''}" data-x="paid">${icon(period.status === 'done' ? 'undo' : 'check')}${esc(spanLabel(period.date, period.end))} · ${period.status === 'done' ? 'Geri al' : paidWord(period.bill)}</button>` : ''}
+    ${period ? `<button type="button" class="big-btn ${period.status === 'done' ? 'soft' : ''}" data-x="paid">${icon(period.status === 'done' ? 'undo' : 'check')}${esc(liveSpan())} · ${period.status === 'done' ? 'Geri al' : paidWord(period.bill)}</button>` : ''}
     <div class="section-h">Ödeme günleri</div>
     <div class="group pad">
       <div class="seg bill-kind" style="--i:${range ? 0 : 1};--n:2"><button type="button" data-x="range" aria-pressed="${range}">Tarih aralığı</button><button type="button" data-x="single" aria-pressed="${!range}">Net gün</button></div>
@@ -248,6 +260,7 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     if (b.dataset.day) {
       const n = +b.dataset.day;
       if (!range) setDays(n, n);
+      else if ('next' in b.dataset) { setDays(anchor ?? d.bill.from, n); anchor = null; }
       else if (anchor === null) { anchor = n; setDays(n, n); }
       else { setDays(anchor, n); range = anchor !== n; anchor = null; }
       haptic(); return rerender();
@@ -289,9 +302,10 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     if (x === 'paid') {
       const next = period.status === 'done' ? 'pending' : 'done';
       haptic('success');
-      await save({ quiet: true });
-      await setPaid(id, origin, next);
-      toast(next === 'done' ? `${periodName(origin)} dönemi tamam` : 'Geri alındı');
+      const key = await save({ quiet: true });
+      if (!key) return;
+      await setPaid(id, key, next);
+      toast(next === 'done' ? `${periodName(key)} dönemi tamam` : 'Geri alındı');
     }
     if (x === 'skip') {
       await setPaid(id, origin, 'cancelled');
@@ -330,23 +344,27 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
   async function save({ quiet = false } = {}) {
     read();
     if (!d.title.trim()) { toast('Fatura adı boş olamaz.'); return; }
-    if (range && anchor !== null && !quiet) { toast('Aralığın son gününe de dokun.'); return; }
+    if (range && anchor !== null) { toast('Aralığın son gününe de dokun.'); return; }
     const amount = parseAmount(per.amount);
     if (Number.isNaN(amount)) { toast('Tutarı anlayamadım. Örnek: 452,30'); return; }
     // Ödeme bilgisi bu sayfa açıkken Telegram'dan değişmiş olabilir; güncel hâli korunur.
     const cur = saved ? get().items.find(i => i.id === id) : null;
     if (saved && !cur) { sh.close(); return; }
-    let item;
+    let item, key = '';
     try {
-      item = cleanItem({ ...d, date: startDate(), repeat: 'monthly', exceptions: cur?.exceptions || {}, status: 'pending', updatedAt: new Date().toISOString() });
-      const key = period && isCycle(item, origin) ? origin : cycleNow(item, t);
+      const now = live(cur);
+      item = cleanItem({ ...now.item, updatedAt: new Date().toISOString() });
+      key = cycleIn({ item, shift: now.shift });
       if (key) {
-        const ex = { ...item.exceptions[key] };
-        delete ex.amount; delete ex.photo;
-        if (amount) ex.amount = amount;
-        if (per.photo) ex.photo = per.photo;
         const exceptions = { ...item.exceptions };
-        if (Object.keys(ex).length) exceptions[key] = ex; else delete exceptions[key];
+        const put = (k, extra) => {
+          const { amount: _a, photo: _p, ...ex } = { ...exceptions[k] };
+          Object.assign(ex, extra);
+          if (Object.keys(ex).length) exceptions[k] = ex; else delete exceptions[k];
+        };
+        // Günler değişince ekrandaki dönem başka bir aya geçtiyse tutar ve fotoğraf onunla gider, eskisinde kalmaz
+        if (key0) put(addMonths(key0, now.shift), {});
+        put(key, { ...(amount && { amount }), ...(per.photo && { photo: per.photo }) });
         item = cleanItem({ ...item, exceptions });
       }
     } catch (err) { toast(err.message); return; }
@@ -363,6 +381,7 @@ export function openBill({ id = '', origin = '', type = 'diger', draft = null, o
     onSaved?.(item);
     if (!saved && !quiet) toast(`Eklendi · ${billLabel(item)}`);
     sync(true);
+    return key;
   }
   return sh;
 }

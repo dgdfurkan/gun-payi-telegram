@@ -65,3 +65,9 @@ Güncellik: **22 Kasım 2026**. Son istek, eski briefteki çelişen tercihin ön
 | Fotoğrafın Telegram'a gidip gitmeyeceği için tik | "Fotoğrafı Telegram'da gönder" (fatura başına, varsayılan açık). |
 | Fotoğrafın sağını solunu kırpayım, iPhone'un belge tarayıcısındaki sarı dört kenar gibi | Fotoğraf seçilince sarı çerçeveli kırpma ekranı: köşeler ve kenarlar sürüklenir, eğik fatura düzelir, kenarlar kendiliğinden bulunur; sonradan "Kırp". |
 | Kırptığım fotoğrafa dokununca aşağı kayıyor; yakınlaştırıp uzaklaştırayım, kaydırayım | Fotoğraf ekrana sığar; iki parmakla yakınlaşır, tek parmakla kayar, çift dokunuş yakınlaştırır, aşağı çekince kapanır. |
+
+## Sonraki aya taşan fatura (24 Aralık)
+
+| İstek | Karşılık |
+| --- | --- |
+| Fatura bir ayın 28'i ile bir sonraki ayın 5'i arasında olabilsin, o ayın aralığı gibi algılansın | Gün seçicide "Bir sonraki ayın günleri" bölümü; 28 Aralık – 5 Ocak tek dönemdir ve aralık faturası sayılır. Sesle ve Telegram'dan da anlaşılır. |

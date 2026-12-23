@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **21 Aralık 2026**. Sürüm **5.11.1**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **24 Aralık 2026**. Sürüm **5.12.0**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,15 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 5.12
+
+- **Sonraki aya taşan fatura aralığı (28 Aralık – 5 Ocak):** `bill.to < bill.from` ise bitiş sonraki aydadır; dönem başladığı ayın anahtarını taşır (28 Aralık – 5 Ocak = aralık dönemi, `2026-12-01`). Model eskiden de böyleydi, ekranda ve cümlede belli değildi.
+- **Gün seçici** aralık modunda iki bölüm: "Ayın günleri" ve "Bir sonraki ayın günleri" (`data-next`). Başlangıçtan önceki günler alttan seçilir; başlangıç seçiliyken alttaki güne tek dokunuş yalnız bitişi değiştirir. Etiket: "Her ayın 28'i ile sonraki ayın 5'i arası".
+- **`moveDays` (bills.js):** kayıtlı faturanın günleri değişince istisnalar (ödendi, tutar, fotoğraf) başlangıcı en yakın yeni döneme kayar (15 günden büyük fark = bir ay). Önceden 10–15 → 28–5 değişikliğinde ödenmiş aralık, yaklaşan 28 Aralık – 5 Ocak dönemini de ödenmiş sayıyordu; ocak için girilen tutar da bir dönem geç kalıyordu.
+- **Cümle:** "28'i ile bir sonraki ayın 5'i arası", "28'inden gelecek ayın 5'ine kadar", "28'inde başlıyor, öbür ayın 5'inde bitiyor", "28 Aralık ile 5 Ocak arası" (ay adı ilk dönemi belirler). "15'inden sonraki ayın 15'ine" 15→14 olur, dönemler üst üste binmez.
+- **Düzeltilen:** "gelecek ayın 5'inde faturayı öde" her ay tekrar eden kayıt oluyordu, artık tek seferlik ve ayın başında söylense de gelecek ayı seçer. Tutar anlaşılamazsa "Ödedim" artık işaretlemez, uyarır.
+- `npm test`: 119 test. Senkron sürümü değişmedi (4).
 
 ## 5.11.1
 

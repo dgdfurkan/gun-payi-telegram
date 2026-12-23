@@ -29,7 +29,7 @@ export function wordNum(w) {
 }
 // iOS dikte/Kısayollar metni ayrık harflerle (u + ¨) ve farklı kesme işaretleriyle (ʼ ′ ＇) gelebilir.
 export const normText = v => String(v || '').normalize('NFC').replace(/[\u2018\u2019\u201B\u02BC\u02B9\u2032\uFF07`´]/gu, "'");
-const mapMonth = w => { const n = MONTHS.indexOf(w); return n >= 0 ? n : { subat: 1, mayis: 4, agustos: 7, eylul: 8, kasim: 10, aralik: 11 }[w]; };
+const mapMonth = w => { const n = MONTHS.indexOf(w); return n >= 0 ? n : { subat: 1, mayis: 4, agustos: 7, eylul: 8, kasim: 10, aralik: 11, ocağ: 0, aralığ: 11 }[w]; };
 
 class Text {
   constructor(raw) {
@@ -84,33 +84,64 @@ const BILL_WORD = new RegExp(B + "(?:fatura\\p{L}*|kira(?![lz])\\p{L}*|aidat\\p{
 const BILL_D = `(\\d{1,2}|${NUMW}|dörd)`;
 // Sıra ve hâl ekleri: 10'u, 15'ine, 8'inde, 6'sı, 2'sinde, onuna, beşinde
 const BILL_SUF = "((?:'?(?:(?:s?[iıuü])(?:n(?:de|da|den|dan|e|a|i|ı|u|ü)?)?|de|da|te|ta|den|dan|ten|tan|[iıuü]?nc[iıuü]))?)";
+// "her ayın", "bir ayın" · "bir sonraki ayın", "gelecek ayın", "öbür ayın"
+const BILL_AY = '(?:(?:her|bu|bir)\\s+ay(?:ın)?|ayın)';
+const BILL_NEXT = '(?:bir\\s+)?(?:sonraki|gelecek|öbür|öteki|diğer|ertesi|önümüzdeki|takip\\s+eden)\\s+ay(?:ın)?';
+const BILL_ONCE = '(?<!(?:bu|sonraki|gelecek|öbür|öteki|diğer|ertesi|önümüzdeki)\\s)';
+const BILL_MON = `(${MONTHS.join('|')}|subat|mayis|agustos|eylul|kasim|aralik|ocağ|aralığ)(?:'?(?:[dt]an|[dt]en|[ıiuü]n|[ıiuüae]))?`;
 function findBill(t) {
   if (!BILL_WORD.test(t.s) && !(/(?<![\p{L}])her\s+ay/u.test(t.s) && /(?<![\p{L}])öde/u.test(t.s))) return null;
-  let days = null, auto = null;
+  let days = null, auto = null, month = null;
   const after = [];
   const day = w => (w === 'dörd' ? 4 : wordNum(w));
   const valid = (...v) => v.every(n => n >= 1 && n <= 31);
-  // "10'undan 15'ine kadar"
-  t.each(`(?:(?:her\\s+)?ay(?:ın)?\\s+)?${BILL_D}\\s?'?(?:s?[iıuü]n)?(?:den|dan|ten|tan)\\s+(?:ayın\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*kadar\\p{L}*`, 'bill', m => {
-    if (days || !valid(day(m[1]), day(m[2]))) return false;
-    days = [day(m[1]), day(m[2])];
+  // Bitiş sonraki ayda: 28 → 5. "15'inden sonraki ayın 15'ine" bir tam aydır; dönemler üst üste binmesin diye bir gün önce biter.
+  const span = (a, b, next) => (next && b >= a ? [a, a === 1 ? 31 : a - 1] : [a, b]);
+  // "28 Aralık ile 5 Ocak arası", "Aralık'ın 28'i ile Ocak'ın 5'i arası", "28 Aralık'tan 5 Ocak'a kadar"
+  const DM = `(?:${BILL_D}\\s?${BILL_SUF}\\s*${BILL_MON}|${BILL_MON}\\s+${BILL_D}\\s?${BILL_SUF})`;
+  t.each(`${DM}\\s*(?:(?:-|–|ile|ila|ve|y?l[ae](?=\\s))\\s*)?${DM}(?:\\s*(?:aras\\p{L}*|aralığ\\p{L}*|kadar\\p{L}*))?`, 'bill', m => {
+    const a = day(m[1] || m[5]), b = day(m[7] || m[11]), ma = mapMonth(m[3] || m[4]), mb = mapMonth(m[9] || m[10]);
+    const gap = (mb - ma + 12) % 12;
+    if (days || !valid(a, b) || gap > 1 || (gap === 0 && b < a) || !/(?:-|–|ile|ila|l[ae]\s|aras|aralığ|kadar)/u.test(m[0])) return false;
+    days = span(a, b, gap === 1);
+    month = ma;
   });
-  // "her ayın 10'u ile 15'i arası", "10-15 arası"
-  t.each(`(?:(her\\s+ay(?:ın)?|ayın)\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*(-|–|ile|ila|ve|y?l[ae](?=\\s))\\s*(?:ayın\\s+)?${BILL_D}\\s?${BILL_SUF}(\\s*(?:aras\\p{L}*|aralığ\\p{L}*))?`, 'bill', (m, a, b) => {
-    const [, prefix, d1, s1, sep, d2, s2, between] = m;
+  // "ayın 28'inde başlıyor, sonraki ayın 5'inde bitiyor"
+  t.each(`(?:${BILL_AY}\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*başl\\p{L}*[\\s,]*(?:ve\\s+)?(?:(${BILL_NEXT})\\s+|ayın\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*(?:bit\\p{L}*|sona\\s+er\\p{L}*)`, 'bill', m => {
+    if (days || !valid(day(m[1]), day(m[4]))) return false;
+    days = span(day(m[1]), day(m[4]), m[3]);
+  });
+  // "ayın sonundan sonraki ayın 5'ine kadar"
+  t.each(`(?:${BILL_AY}|ay)\\s+son(?:u|\\s+günü)\\p{L}*\\s*(?:(?:-|–|ile|ila)\\s*)?${BILL_NEXT}\\s+${BILL_D}\\s?${BILL_SUF}(?:\\s*(?:kadar\\p{L}*|aras\\p{L}*|aralığ\\p{L}*))?`, 'bill', m => {
+    if (days || !valid(day(m[1]))) return false;
+    days = span(31, day(m[1]), true);
+  });
+  // "10'undan 15'ine kadar"
+  t.each(`(?:(?:(?:her|bu|bir)\\s+)?(?:ay(?:ın)?\\s+))?${BILL_D}\\s?'?(?:s?[iıuü]n)?(?:den|dan|ten|tan)\\s+(?:(${BILL_NEXT})\\s+|ayın\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*kadar\\p{L}*`, 'bill', m => {
+    if (days || !valid(day(m[1]), day(m[3]))) return false;
+    days = span(day(m[1]), day(m[3]), m[2]);
+  });
+  // "her ayın 10'u ile 15'i arası", "10-15 arası", "28'i ile bir sonraki ayın 5'i arası"
+  t.each(`(?:(${BILL_AY})\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*(-|–|ile|ila|ve|y?l[ae](?=\\s))\\s*(?:(${BILL_NEXT})\\s+|ayın\\s+)?${BILL_D}\\s?${BILL_SUF}(\\s*(?:aras\\p{L}*|aralığ\\p{L}*))?`, 'bill', (m, a, b) => {
+    const [, prefix, d1, s1, sep, next, d2, s2, between] = m;
     if (days || !valid(day(d1), day(d2))) return false;
     if (/(saat|sabah|akşam|öğlen?|gece|[:.]\d*)\s*$/u.test(t.s.slice(0, a)) || (!between && /^\s*(?:[:.]\d|dakika|dk|saat|kere|kez|gün\s)/u.test(t.s.slice(b)))) return false;
     if (sep === 've' && !between) return false;
     const ordinal = x => /^'?s?[iıuü]/u.test(x);
-    if (!prefix && !between && !(ordinal(s1) && ordinal(s2))) return false;
-    days = [day(d1), day(d2)];
+    if (!prefix && !between && !next && !(ordinal(s1) && ordinal(s2))) return false;
+    days = span(day(d1), day(d2), next);
   });
-  t.each('(?<!bu\\s)(?:her\\s+ay(?:ın)?|ayın)\\s+son(?:u|unda|\\s+günü(?:nde)?)', 'bill', () => {
+  // Diktede "ile" yutulabilir: "28'i bir sonraki ayın 5'i arası"
+  t.each(`(?:${BILL_AY}\\s+)?${BILL_D}\\s?${BILL_SUF}\\s+${BILL_NEXT}\\s+${BILL_D}\\s?${BILL_SUF}\\s*(?:aras\\p{L}*|aralığ\\p{L}*|kadar\\p{L}*)`, 'bill', m => {
+    if (days || !valid(day(m[1]), day(m[3]))) return false;
+    days = span(day(m[1]), day(m[3]), true);
+  });
+  t.each(`${BILL_ONCE}(?:her\\s+ay(?:ın)?|ayın)\\s+son(?:u|unda|\\s+günü(?:nde)?)`, 'bill', () => {
     if (days) return false;
     days = [31, 31];
   });
-  // "her ayın 8'inde"; "bu ayın 5'inde" tek seferliktir
-  t.each(`(?<!bu\\s)(her\\s+ay(?:ın)?|ayın)\\s+${BILL_D}\\s?${BILL_SUF}`, 'bill', m => {
+  // "her ayın 8'inde"; "bu ayın 5'inde", "gelecek ayın 5'inde" tek seferliktir
+  t.each(`${BILL_ONCE}(her\\s+ay(?:ın)?|ayın)\\s+${BILL_D}\\s?${BILL_SUF}`, 'bill', m => {
     if (days || !valid(day(m[2]))) return false;
     if (!m[3] && !m[1].endsWith('ın')) return false;
     days = [day(m[2]), day(m[2])];
@@ -123,7 +154,7 @@ function findBill(t) {
   t.each('(?:kendiliğinden|otomatik(?:\\s+olarak)?|otomatik\\s+ödeme\\p{L}*)(?:\\s+(?:çekiliyor|çekiyor|çekilir|çekilecek|ödeniyor|alınıyor))?|çekiliyor|çekiyor|çekilir|çekilecek|alınıyor', 'bill', () => { auto = true; });
   t.each('ödemez\\p{L}*|ödemediy\\p{L}*|ödemedim\\p{L}*|ödenmez\\p{L}*|bitince|bittikten', 'bill', () => {});
   t.each('arası\\p{L}*|aralığ\\p{L}*|tarihleri\\p{L}*|tarihinde|günleri|ödeniyor|ödüyorum|geliyor|oluyor|var|(?:para\\s+)?(?:gidiyor|çıkıyor|kesiliyor|yatıyor)', 'bill', () => {});
-  return { from: days[0], to: days[1], auto, after, type: billTypeOf(t.s) };
+  return { from: days[0], to: days[1], auto, after, month, type: billTypeOf(t.s) };
 }
 
 // ---------- Sürpriz zaman: "bu hafta hatırlat", "önümüzdeki ay hatırlat", "haftaya çarşamba hatırlat" ----------
@@ -327,6 +358,11 @@ export function parse(input, opts = {}) {
     if (!m[3] && date < today) date = `${y + 1}-${pad(mo + 1)}-${pad(Math.min(d, monthDays(y + 1, mo)))}`;
     setDate(date);
   });
+  // "gelecek ayın 5'inde": bu ayın 5'i daha gelmemiş olsa da sonraki ay
+  t.each(`${BILL_NEXT}(?<=ayın)\\s+(\\d{1,2}|${NUMW})\\s?${BILL_SUF}`, 'date', m => {
+    const n = wordNum(m[1]); if (!(n >= 1 && n <= 31)) return false;
+    setDate(addMonths(today, 1, n));
+  });
   t.each(`(?:bu\\s+)?ayın\\s+(\\d{1,2}|${NUMW})\\s*'?(?:i|ı|u|ü|si|sı|sü|su)?(?:nde|nda|inde|ında|unda|ünde|sinde|sında|sünde|sunda)?`, 'date', m => {
     const n = wordNum(m[1]); if (!(n >= 1 && n <= 31)) return false;
     if (out.repeat === 'monthly') { monthDay = n; return; }
@@ -515,7 +551,13 @@ function applyBill(out, found, today) {
   const word = out.title.toLocaleLowerCase('tr').replace(/'.*$/u, '').slice(0, 4);
   if (!out.title || (found.type !== 'diger' && !/\s/.test(out.title) && type.title.toLocaleLowerCase('tr').startsWith(word))) out.title = type.title;
   const interval = out.repeat === 'monthly' ? out.interval : out.repeat === 'yearly' ? out.interval * 12 : 1;
-  Object.assign(out, { bill: b, repeat: 'monthly', interval, monthDay: 0, weekdays: [], reminders: null, nag: null, endTime: '', date: billSpan(b, firstCycle(b, today)).start, doubt: [] });
+  // Ay adı söylendiyse ("28 Mart ile 5 Nisan arası") o aydan başlar; ay yeni geçtiyse sıradaki dönemden.
+  let key = firstCycle(b, today);
+  if (found.month !== null) {
+    const ahead = (found.month - (+key.slice(5, 7) - 1) + 12) % 12;
+    if (ahead <= 6 || interval >= 12) key = addMonths(key, ahead);
+  }
+  Object.assign(out, { bill: b, repeat: 'monthly', interval, monthDay: 0, weekdays: [], reminders: null, nag: null, endTime: '', date: billSpan(b, key).start, doubt: [] });
   Object.assign(out.found, { repeat: true, date: true });
 }
 // Sesle "Not balık yemi bitti" (iki nokta söylemeden). "Not defteri al" plandır.

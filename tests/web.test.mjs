@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { applyEvent, parseBackup, fresh } from '../web/js/store.js';
-import { itemsOn, jobsFor, remindersLabel, repeatLabel, cleanItem, patchOccurrence, zonedMs, dayAdd, dayAt, activeOn, occurrence, cycleDays, remDue, parseAmount, moneyLabel, cycleNow, newBill } from '../web/js/core.js';
+import { itemsOn, jobsFor, remindersLabel, repeatLabel, cleanItem, patchOccurrence, zonedMs, dayAdd, dayAt, activeOn, occurrence, cycleDays, remDue, parseAmount, moneyLabel, cycleNow, newBill, moveDays, billLabel, billSpan, spanLabel, openBills } from '../web/js/core.js';
 import { VERSION } from '../web/js/version.js';
 import { readMove, checkLossless } from '../web/js/move.js';
 import { stepValue, holdDelay } from '../web/js/pickers.js';
@@ -262,4 +262,43 @@ test('fotoğraf görüntüleyici: uzun fatura ekrana sığar, yakınlaşınca ke
   assert.ok(Math.hypot(before[0] - after[0], before[1] - after[1]) < 1e-9);
   const wide = fitRect(1600, 700, 375, 667, 12);
   assert.ok(Math.abs(wide.w - (375 - 24)) < 1e-9 && wide.h < 667, 'yatay fotoğraf enine sığar');
+});
+
+test('sonraki aya taşan fatura aralığı: 28 Aralık – 5 Ocak tek dönemdir', () => {
+  const tz = 'Europe/Istanbul', bill = newBill('elektrik', 28, 5);
+  const it = cleanItem({ id: 'e', title: 'Elektrik', date: '2026-12-28', bill });
+  assert.equal(billLabel(it), "Her ayın 28'i ile sonraki ayın 5'i arası");
+  assert.equal(billLabel({ interval: 2, bill: newBill('su', 31, 5) }), "2 ayda bir, ayın son günü ile sonraki ayın 5'i arası");
+  const open = d => openBills([it], d).map(o => spanLabel(o.date, o.end));
+  assert.deepEqual([open('2026-12-27'), open('2026-12-28'), open('2027-01-05')], [[], ['28 Aralık – 5 Ocak'], ['28 Aralık – 5 Ocak']]);
+  assert.deepEqual([cycleNow(it, '2027-01-03'), cycleNow(it, '2027-01-06')], ['2026-12-01', '2027-01-01'], 'ocak başında hâlâ aralık dönemi');
+  // Yılbaşından sonra ödenince aralık dönemi kapanır, ocağın dönemi 28 Ocak'ta başlar
+  const paid = patchOccurrence(it, '2026-12-01', { status: 'done', doneOn: '2027-01-02' });
+  const days = jobsFor([paid], { timeZone: tz, allDayTime: '09:00' }, zonedMs('2027-01-02', '12:00', tz), 40).map(j => dayAt(j.due, tz));
+  assert.equal(days[0], '2027-01-28');
+  const all = jobsFor([it], { timeZone: tz, allDayTime: '09:00' }, zonedMs('2026-12-24', '12:00', tz), 20).map(j => [dayAt(j.due, tz), j.origin]);
+  assert.deepEqual([all[0], all.at(-1), all.length], [['2026-12-28', '2026-12-01'], ['2027-01-08', '2026-12-01'], 10], '9 gün her gün, bitince 3 gün sonra bir kez');
+  const feb = billSpan(newBill('kira', 30, 5), '2027-02-01');
+  assert.equal(spanLabel(feb.start, feb.end), '28 Şubat – 5 Mart');
+});
+
+test('fatura günleri değişince ödenen dönem, tutar ve fotoğraf en yakın döneme taşınır', () => {
+  const make = (from, to, date, exceptions = {}, x = {}) => cleanItem({ id: 'e', title: 'E', date, bill: newBill('elektrik', from, to), exceptions, ...x });
+  const move = (it, from, to, day) => { const m = moveDays(it, { ...it.bill, from, to }, day); return [m.date, m.shift, m.exceptions]; };
+  const t = '2026-12-24';
+  // Ocak için girilen tutar, günler 28–5 olunca yaklaşan 28 Aralık – 5 Ocak dönemine geçer
+  assert.deepEqual(move(make(10, 15, '2027-01-10', { '2027-01-01': { amount: 450 } }), 28, 5, t), ['2026-12-28', -1, { '2026-12-01': { amount: 450 } }]);
+  // Ödenmiş 10–15 Aralık, 28 Aralık – 5 Ocak dönemini ödenmiş yapmaz
+  assert.deepEqual(move(make(10, 15, '2026-11-10', { '2026-11-01': { status: 'done' }, '2026-12-01': { status: 'done' } }), 28, 5, t), ['2026-10-28', -1, { '2026-10-01': { status: 'done' }, '2026-11-01': { status: 'done' } }]);
+  // Tersi: ödenmiş 28 Kasım – 5 Aralık, 10–15 Aralık'ı gecikmiş göstermez
+  assert.deepEqual(move(make(28, 5, '2026-11-28', { '2026-11-01': { status: 'done' } }), 10, 15, t), ['2026-12-10', 1, { '2026-12-01': { status: 'done' } }]);
+  // Küçük düzeltme ve yalnız bitişin değişmesi dönemi kaydırmaz
+  assert.deepEqual(move(make(10, 15, '2026-11-10', { '2026-12-01': { status: 'done' } }), 12, 20, t), ['2026-11-12', 0, { '2026-12-01': { status: 'done' } }]);
+  // 2 Ocak'ta 28–31'i 28–5 yapan, içinde olduğu dönemi görür
+  assert.deepEqual(move(make(28, 31, '2027-01-28', { '2027-01-01': { amount: 9 } }), 28, 5, '2027-01-02'), ['2026-12-28', -1, { '2026-12-01': { amount: 9 } }]);
+  // İleri bir aydan başlayan kayıt bugüne çekilmez
+  assert.equal(move(make(28, 5, '2027-03-28', {}, { interval: 12 }), 27, 5, t)[0], '2027-03-27');
+  // Günler aynıysa hiçbir şey değişmez
+  const same = make(28, 5, '2026-12-28', { '2026-12-01': { amount: 5 } });
+  assert.deepEqual(move(same, 28, 5, t), ['2026-12-28', 0, same.exceptions]);
 });
