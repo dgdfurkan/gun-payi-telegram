@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **24 Aralık 2026**. Sürüm **5.12.0**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **24 Aralık 2026**. Sürüm **5.13.0**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,12 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 5.13
+
+- **Faturalar ekranı:** aynı fatura hem "Sıradaki dönem"de hem "Son ödenenler"de aynı kartla çıkıyordu. Artık her fatura üstte tek yerde: başlamış ve ödenmemişse **Ödenecekler**, değilse **Yaklaşan ödemeler** (başlangıç günü önde; "Ödedim" yalnız 10 günden yakınsa, uzaktakine dokununca sayfası açılır).
+- **Ödeme tablosu** (`billTable` core.js, `tableHTML` billsview.js): satır fatura, sütun dönemin başladığı ay, 6 ay; oklarla geçmişe gidilir. Hücre: ✓ ödendi, ! gecikti, turuncu = sürüyor, çerçeveli = otomatik çekim günü geçti (işaretlenmemiş), – atlandı, düz sayı = başlayacağı gün. Aya dokununca altında o ayın ödemeleri açılır: ödeme günü, tutar, toplam. Satıra dokununca o dönem açılır ("Geri al" orada).
+- `npm test`: 120 test.
 
 ## 5.12
 

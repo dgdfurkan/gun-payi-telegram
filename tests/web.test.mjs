@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { applyEvent, parseBackup, fresh } from '../web/js/store.js';
-import { itemsOn, jobsFor, remindersLabel, repeatLabel, cleanItem, patchOccurrence, zonedMs, dayAdd, dayAt, activeOn, occurrence, cycleDays, remDue, parseAmount, moneyLabel, cycleNow, newBill, moveDays, billLabel, billSpan, spanLabel, openBills } from '../web/js/core.js';
+import { itemsOn, jobsFor, remindersLabel, repeatLabel, cleanItem, patchOccurrence, zonedMs, dayAdd, dayAt, activeOn, occurrence, cycleDays, remDue, parseAmount, moneyLabel, cycleNow, newBill, moveDays, billLabel, billSpan, spanLabel, openBills, billTable } from '../web/js/core.js';
 import { VERSION } from '../web/js/version.js';
 import { readMove, checkLossless } from '../web/js/move.js';
 import { stepValue, holdDelay } from '../web/js/pickers.js';
@@ -301,4 +301,29 @@ test('fatura günleri değişince ödenen dönem, tutar ve fotoğraf en yakın d
   // Günler aynıysa hiçbir şey değişmez
   const same = make(28, 5, '2026-12-28', { '2026-12-01': { amount: 5 } });
   assert.deepEqual(move(same, 28, 5, t), ['2026-12-28', 0, same.exceptions]);
+});
+
+test('ödeme tablosu: satır fatura, sütun ay; ödenen, geciken, bekleyen ve gelecek dönem', () => {
+  const t = '2026-12-24', mk = (id, from, to, date, exceptions = {}, x = {}) => cleanItem({ id, title: id, date, bill: { ...newBill('diger', from, to), ...x }, exceptions });
+  assert.equal(billTable([], t), null);
+  const done = d => ({ status: 'done', doneOn: d });
+  const items = [
+    mk('elektrik', 28, 5, '2026-06-28', { '2026-11-01': done('2026-12-03') }),
+    mk('su', 10, 15, '2026-10-10', { '2026-10-01': { status: 'cancelled' }, '2026-11-01': done('2026-11-12') }),
+    mk('internet', 20, 26, '2026-12-20'), mk('spotify', 18, 18, '2026-12-18', {}, { auto: true }),
+  ];
+  const tb = billTable(items, t);
+  assert.deepEqual(tb.months.map(m => m.slice(0, 7)), ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01']);
+  const row = id => tb.rows.find(r => r.item.id === id).cells.map(c => c?.state || '');
+  assert.deepEqual(row('su'), ['', '', 'skip', 'done', 'late', 'next']);
+  assert.deepEqual(row('internet'), ['', '', '', '', 'due', 'next']);
+  assert.deepEqual(row('spotify').slice(4), ['auto', 'next']);
+  assert.deepEqual(row('elektrik'), ['late', 'late', 'late', 'done', 'next', 'next'], '28 Kasım – 5 Aralık kasım sütununda');
+  assert.deepEqual([tb.month, tb.older, tb.newer], ['2026-12-01', true, false], 'başlamış son ay seçili gelir');
+  // Geri sayfa ilk faturanın ayında durur
+  const old = billTable(items, t, 1);
+  assert.deepEqual([old.months[0], old.older, old.newer], ['2026-06-01', false, true]);
+  // Yeni kullanıcı: tablo ilk aydan başlar, erken ödenen ileri dönem de görünür
+  const one = billTable([mk('kira', 1, 5, '2027-01-01', { '2027-01-01': done('2026-12-24') })], t);
+  assert.deepEqual([one.months[0], one.month, one.rows[0].cells[0].state], ['2027-01-01', '2027-01-01', 'done']);
 });

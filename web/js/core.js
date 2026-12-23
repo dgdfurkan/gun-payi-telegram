@@ -110,6 +110,28 @@ export function openBills(items, today) {
   }
   return out.sort((a, b) => a.end.localeCompare(b.end) || byTime(a, b));
 }
+// Ödeme tablosu: satır fatura, sütun dönemin başladığı ay. page: kaç sayfa geriye gidildi.
+export function billTable(items, today, page = 0, size = 6) {
+  const bills = items.filter(i => i.bill && i.date);
+  if (!bills.length) return null;
+  const paid = bills.flatMap(i => Object.keys(i.exceptions || {}).filter(k => i.exceptions[k].status === 'done' && isCycle(i, k)));
+  const first = bills.map(i => monthKey(i.date)).sort()[0];
+  const last = [addMonths(monthKey(today), 1), ...paid].sort().pop();
+  let from = addMonths(last, 1 - size * (page + 1));
+  if (from < first) from = first;
+  const months = Array.from({ length: size }, (_, i) => addMonths(from, i));
+  const state = o => {
+    if (o.status === 'done') return 'done';
+    if (o.status === 'cancelled') return 'skip';
+    if (o.date > today) return 'next';
+    return o.end >= today ? 'due' : o.bill.auto ? 'auto' : 'late';
+  };
+  const rows = bills.map(item => ({ item, cells: months.map(k => { if (!isCycle(item, k)) return null; const o = occurrence(item, k); return { o, state: state(o) }; }) }))
+    .filter(r => r.cells.some(Boolean)).sort((a, b) => a.item.bill.from - b.item.bill.from || a.item.title.localeCompare(b.item.title, 'tr'));
+  // Açılışta seçili ay: başlamış ya da ödenmiş son dönem
+  const lit = months.filter((_, i) => rows.some(r => r.cells[i] && r.cells[i].state !== 'next')).pop();
+  return { months, rows, month: lit || months[0], older: from > first, newer: page > 0 };
+}
 // Ekranlarda ve botta gösterilen gün. Bugün: açık faturalar ve bugün ödenenler de listededir.
 // Saati geçtikten sonra ertelenen plan, ertelendiği günde ve o saatle görünür (o.at).
 export function planOn(items, day, today, prefs) {
