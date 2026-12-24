@@ -313,17 +313,17 @@ test('ödeme tablosu: satır fatura, sütun ay; ödenen, geciken, bekleyen ve ge
     mk('internet', 20, 26, '2026-12-20'), mk('spotify', 18, 18, '2026-12-18', {}, { auto: true }),
   ];
   const tb = billTable(items, t);
-  assert.deepEqual(tb.months.map(m => m.slice(0, 7)), ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12', '2027-01']);
+  assert.deepEqual(tb.months.map(m => m.slice(0, 7)), ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'], 'geçmiş: son sütun bu ay');
   const row = id => tb.rows.find(r => r.item.id === id).cells.map(c => c?.state || '');
-  assert.deepEqual(row('su'), ['', '', 'skip', 'done', 'late', 'next']);
-  assert.deepEqual(row('internet'), ['', '', '', '', 'due', 'next']);
-  assert.deepEqual(row('spotify').slice(4), ['auto', 'next']);
-  assert.deepEqual(row('elektrik'), ['late', 'late', 'late', 'done', 'next', 'next'], '28 Kasım – 5 Aralık kasım sütununda');
+  assert.deepEqual(row('su'), ['', '', 'skip', 'done', 'late']);
+  assert.deepEqual(row('internet'), ['', '', '', '', 'due']);
+  assert.deepEqual(row('spotify')[4], 'auto');
+  assert.deepEqual(row('elektrik'), ['late', 'late', 'late', 'done', 'next'], '28 Kasım – 5 Aralık kasım sütununda');
   assert.deepEqual([tb.month, tb.older, tb.newer], ['2026-12-01', true, false], 'başlamış son ay seçili gelir');
-  // Geri sayfa ilk faturanın ayında durur
   const old = billTable(items, t, 1);
-  assert.deepEqual([old.months[0], old.older, old.newer], ['2026-06-01', false, true]);
-  // Yeni kullanıcı: tablo ilk aydan başlar, erken ödenen ileri dönem de görünür
+  assert.deepEqual([old.months[0], old.months[4], old.older, old.newer], ['2026-03-01', '2026-07-01', false, true]);
+  // Günü gelmemiş yeni fatura geçmişte görünmez; erken ödenen ileri dönem görünür
+  assert.equal(billTable([mk('kira', 1, 5, '2027-01-01')], t).rows.length, 0);
   const one = billTable([mk('kira', 1, 5, '2027-01-01', { '2027-01-01': done('2026-12-24') })], t);
-  assert.deepEqual([one.months[0], one.month, one.rows[0].cells[0].state], ['2027-01-01', '2027-01-01', 'done']);
+  assert.deepEqual([one.months[4], one.month, one.rows[0].cells[4].state], ['2027-01-01', '2027-01-01', 'done']);
 });

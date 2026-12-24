@@ -47,86 +47,88 @@ const idsOf = o => `data-id="${esc(o.id)}" data-origin="${esc(o.origin)}"`;
 const mon3 = key => MONTHS[+key.slice(5, 7) - 1].slice(0, 3);
 const monthYear = key => `${periodName(key)} ${key.slice(0, 4)}`;
 
-// Bekleyen dönem
-function row(o, t) {
-  const st = billState(o, t), ids = idsOf(o);
-  return `<div class="task bill-row">
-    <button type="button" class="bill-open" data-b="edit" ${ids}>${tile(catOf(o))}
-      <span class="task-main"><span class="task-title">${esc(o.title)}</span><span class="tags"><span class="tag">${icon('cal')}${esc(spanLabel(o.date, o.end))}</span><span class="tag st ${st.cls}">${esc(st.text)}</span>${o.amount ? `<span class="tag">${esc(moneyLabel(o.amount))}</span>` : ''}${o.photo ? `<span class="tag" aria-label="Fotoğraflı">${icon('camera')}</span>` : ''}</span></span></button>
-    <button type="button" class="pay-btn" data-b="pay" ${ids}>${paidWord(o.bill)}</button></div>`;
-}
-// Yaklaşan dönem: başlangıç günü önde. Erken ödeme düğmesi yalnız yakındaysa çıkar.
-function nextRow(o, t) {
-  const near = daysBetween(t, o.date) <= 10;
-  return `<div class="bn-row">
-    <button type="button" class="bill-open" data-b="edit" ${idsOf(o)}><span class="bn-day"><b>${+o.date.slice(8)}</b><small>${mon3(o.date)}</small></span>
-      <span class="task-main"><span class="bn-title">${esc(o.title)}</span><span class="bn-sub">${[o.date === o.end ? '' : spanLabel(o.date, o.end), billState(o, t).text, o.amount ? moneyLabel(o.amount) : ''].filter(Boolean).map(x => `<i>${esc(x)}</i>`).join(' · ')}</span></span>${near ? '' : icon('chevR', 'chev')}</button>
-    ${near ? `<button type="button" class="pay-btn quiet" data-b="pay" ${idsOf(o)}>${paidWord(o.bill)}</button>` : ''}</div>`;
+// Aynı satır düzeni: solda türün renkli ikonu, ortada ad ve tarih, sağda durum ve düğme
+const tag = (ic, text) => `<span class="tag">${icon(ic)}${esc(text)}</span>`;
+const extras = o => `${o.amount ? tag('card', moneyLabel(o.amount)) : ''}${o.photo ? `<span class="tag" aria-label="Fotoğraflı">${icon('camera')}</span>` : ''}`;
+// Bekleyen (kart) ya da yaklaşan (soft: listede satır) dönem. Yaklaşanda "Ödedim" yalnız 10 günden yakınsa çıkar.
+function row(o, t, soft = false) {
+  const st = billState(o, t), pay = !soft || daysBetween(t, o.date) <= 10;
+  const state = `<span class="bill-st ${st.cls}">${icon(st.cls === 'late' ? 'alert' : 'clock')}${esc(st.text)}</span>`;
+  return `<div class="${soft ? '' : 'task '}bill-row">
+    <button type="button" class="bill-open" data-b="edit" ${idsOf(o)}>${tile(catOf(o))}
+      <span class="task-main"><span class="task-title">${esc(o.title)}</span><span class="tags">${tag('cal', spanLabel(o.date, o.end))}${extras(o)}</span></span>${pay ? '' : state + icon('chevR', 'chev')}</button>
+    ${pay ? `<span class="bill-side">${state}<button type="button" class="pay-btn ${soft ? 'quiet' : ''}" data-b="pay" ${idsOf(o)}>${paidWord(o.bill)}</button></span>` : ''}</div>`;
 }
 
-// Ödeme tablosu: üstte aylar, solda faturalar. Aya dokununca o ayın ödemeleri tarihiyle altta açılır.
+// Geçmiş: üstte aylar, solda faturalar. Aya dokununca o ayın ödemeleri altta açılır.
 const shortTitle = s => s.replace(/\s+(?:faturası|aboneliği|ödemesi)(?=\s|$)/iu, '');
-const mark = c => `<i class="bt-m ${c.state}">${c.state === 'done' ? icon('check') : c.state === 'late' ? '!' : c.state === 'skip' ? '–' : +c.o.date.slice(8)}</i>`;
-function tableHTML(tb, month, t) {
-  const at = tb.months.indexOf(month), list = tb.rows.map(r => r.cells[at]).filter(Boolean).sort((a, b) => a.o.date.localeCompare(b.o.date));
+const MARKS = { done: ['check', 'Ödendi'], due: ['clock', 'Bekliyor'], late: ['alert', 'Gecikti'], auto: ['repeat', 'Otomatik'], skip: ['minus', 'Atlandı'], next: ['', 'Günü gelmedi'] };
+const mark = st => `<i class="bt-m ${st}">${MARKS[st][0] ? icon(MARKS[st][0]) : ''}</i>`;
+// "3 Aralık’ta", "2 Nisan’da", "5 Eylül’de"
+const onDay = day => { const m = shortDate(day), v = m.match(/[aeıioöuü]/giu).pop(); return `${m}’${/[çfhkpsşt]$/u.test(m) ? 't' : 'd'}${/[eiöü]/u.test(v) ? 'e' : 'a'}`; };
+function historyHTML(tb, month, t) {
+  if (!tb || (!tb.rows.length && !tb.older && !tb.newer)) return `<div class="empty"><div class="em-ic">${icon('cal')}</div><b>Henüz ödeme yok</b>İlk ödemeni işaretleyince burada ay ay görünür.</div>`;
+  const at = tb.months.indexOf(month), cur = monthKey(t), on = i => (i === at ? 'on' : '');
+  const list = tb.rows.map(r => r.cells[at]).filter(c => c && c.state !== 'next').sort((a, b) => a.o.date.localeCompare(b.o.date));
   const sum = list.reduce((n, c) => n + (c.state === 'done' && c.o.amount ? c.o.amount : 0), 0);
-  const on = i => (i === at ? 'on' : ''), cur = monthKey(t);
-  const say = c => (c.state === 'done' ? `Ödendi${c.o.doneOn ? ` · ${shortDate(c.o.doneOn)}` : ''}` : billState(c.o, t).text);
+  const say = c => (c.state === 'done' && c.o.doneOn ? `${onDay(c.o.doneOn)} ödendi` : c.state === 'next' ? MARKS.next[1] : billState(c.o, t).text);
+  const seen = Object.keys(MARKS).filter(st => tb.rows.some(r => r.cells.some(c => c?.state === st)));
   const [a, b] = [tb.months[0], tb.months.at(-1)];
   return `<div class="group bt">
     <div class="bt-nav"><button type="button" data-b="older" aria-label="Önceki aylar" ${tb.older ? '' : 'disabled'}>${icon('chevL')}</button><b>${a.slice(0, 4) === b.slice(0, 4) ? periodName(a) : monthYear(a)} – ${monthYear(b)}</b><button type="button" data-b="newer" aria-label="Sonraki aylar" ${tb.newer ? '' : 'disabled'}>${icon('chevR')}</button></div>
     <div class="bt-grid" style="--n:${tb.months.length}">
       <span></span>${tb.months.map((k, i) => `<button type="button" class="bt-h ${on(i)} ${k === cur ? 'cur' : ''}" data-b="month" data-m="${k}" aria-pressed="${i === at}" aria-label="${monthYear(k)}">${mon3(k)}</button>`).join('')}
-      ${tb.rows.map(r => `<span class="bt-t">${esc(shortTitle(r.item.title))}</span>${r.cells.map((c, i) => `<button type="button" class="bt-c ${on(i)}" data-b="month" data-m="${tb.months[i]}" ${c ? `aria-label="${esc(`${r.item.title}, ${spanLabel(c.o.date, c.o.end)}, ${say(c)}`)}"` : 'tabindex="-1" aria-hidden="true"'}>${c ? mark(c) : ''}</button>`).join('')}`).join('')}
+      ${tb.rows.map((r, n) => `<span class="bt-t">${tile(catOf(r.item), 'sm')}<span>${esc(shortTitle(r.item.title))}</span></span>${r.cells.map((c, i) => `<button type="button" class="bt-c ${on(i)} ${n === tb.rows.length - 1 ? 'end' : ''}" data-b="month" data-m="${tb.months[i]}" ${c ? `aria-label="${esc(`${r.item.title}, ${spanLabel(c.o.date, c.o.end)}, ${say(c)}`)}"` : 'tabindex="-1" aria-hidden="true"'}>${c ? mark(c.state) : '<i class="bt-m none"></i>'}</button>`).join('')}`).join('')}
     </div>
-    <div class="bt-d"><div class="bt-dh"><b>${monthYear(month)}</b>${sum ? `<span>${moneyLabel(sum)} ödendi</span>` : ''}</div>
-      ${list.length ? list.map(c => `<button type="button" class="bt-r" data-b="edit" ${idsOf(c.o)}>${mark(c)}<span class="task-main"><b>${esc(c.o.title)}</b><small>${esc(spanLabel(c.o.date, c.o.end))}</small></span><span class="bt-s ${c.state}"><b>${esc(say(c))}</b>${c.o.amount ? `<small>${moneyLabel(c.o.amount)}</small>` : ''}</span></button>`).join('') : '<p class="bt-e">Bu ay fatura yok</p>'}
-    </div></div>
-    <p class="section-f bt-f">Tablodaki sayı faturanın başladığı gündür. Aya dokun, ayrıntısı altta açılır.</p>`;
+    <div class="bt-key">${seen.map(st => `<span>${mark(st)}${MARKS[st][1]}</span>`).join('')}</div></div>
+    <div class="bt-dh"><b>${icon('cal')}${monthYear(month)}</b>${sum ? `<span>Toplam ${moneyLabel(sum)}</span>` : ''}</div>
+    <div class="group">${list.length ? list.map(c => `<button type="button" class="bt-r" data-b="edit" ${idsOf(c.o)}>${tile(catOf(c.o))}<span class="task-main"><b>${esc(c.o.title)}</b><small class="${c.state}">${icon(MARKS[c.state][0])}${esc(say(c))}</small></span>${c.o.amount ? `<span class="bt-a">${moneyLabel(c.o.amount)}</span>` : ''}${icon('chevR', 'chev')}</button>`).join('') : '<p class="bt-e">Bu ay ödeme yok</p>'}</div>`;
 }
+const typesHTML = items => `${BILL_GROUPS.map(([g, label]) => `<div class="section-h">${label}</div>
+  <div class="bill-types">${Object.entries(BILL_TYPES).filter(([, v]) => v.group === g).map(([k, v]) => {
+    const n = items.filter(x => x.bill.type === k).length;
+    return `<button type="button" class="ico" data-b="new" data-type="${k}">${tile(v.cat)}${n ? `<em aria-label="${n} kayıt">${n}</em>` : ''}<span>${v.label}</span></button>`;
+  }).join('')}</div>`).join('')}
+  <p class="section-f bt-f">Aynı türden birden fazla ekleyebilirsin: iki telefon hattı, iki ChatGPT hesabı gibi. Adı ayırt etsin.</p>`;
 
+const TABS = [['due', 'bill', 'Ödenecek'], ['past', 'cal', 'Geçmiş'], ['add', 'plus', 'Ekle']];
 export function openBillList() {
-  let page = 0, month = '';
+  let tab = 'due', page = 0, month = '';
+  const dueHTML = (items, t) => {
+    const due = openBills(items, t), waiting = new Set(due.map(o => o.id));
+    // Her fatura tek yerde: bekleyen dönemi olan yalnız Ödenecekler'de, ötekiler Yaklaşanlar'da
+    const next = items.filter(i => !waiting.has(i.id)).map(i => upcoming(i, t)).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
+    return `<div class="bill-sum">${icon(due.length ? 'bill' : 'check')}<div><b>${due.length ? `${due.length} Ödeme Bekliyor` : 'Bekleyen Ödeme Yok'}</b><span>${due.length || !next.length ? 'Ödedim dediğin dönem susar, sonraki dönemde yeniden başlar.' : `Sıradaki: ${esc(next[0].title)}, ${shortDate(next[0].date)}`}</span></div></div>
+      ${due.length ? `<div class="section-h">Şimdi ödenecek</div><div class="tasks">${due.map(o => row(o, t)).join('')}</div>` : ''}
+      ${next.length ? `<div class="section-h">Yaklaşan</div><div class="group">${next.map(o => row(o, t, true)).join('')}</div>` : ''}`;
+  };
   const body = () => {
     const t = today(), items = get().items.filter(i => i.bill);
-    const due = openBills(items, t), waiting = new Set(due.map(o => o.id));
-    // Her fatura tek yerde: bekleyen dönemi olan yalnız Ödenecekler'de, ötekiler Yaklaşan'da
-    const next = items.filter(i => !waiting.has(i.id)).map(i => upcoming(i, t)).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date));
-    const table = billTable(items, t, page);
+    if (!items.length) return `<div class="form"><div class="empty"><div class="em-ic">${icon('bill')}</div><b>Faturalarını bir kez gir</b>Net gün ya da aralık seç. Ödeyene kadar Telegram’dan hatırlatırım.</div>${typesHTML(items)}</div>`;
+    const table = tab === 'past' ? billTable(items, t, page) : null;
     if (table && !table.months.includes(month)) month = table.month;
-    return `<div class="form">
-      ${items.length
-        ? `<div class="bill-sum">${icon(due.length ? 'bill' : 'check')}<div><b>${due.length ? `${due.length} Ödeme Bekliyor` : 'Bekleyen Ödeme Yok'}</b><span>${due.length || !next.length ? 'Ödedim dediğin dönem susar, sonraki dönemde yeniden başlar.' : `Sıradaki: ${esc(next[0].title)}, ${shortDate(next[0].date)}`}</span></div></div>`
-        : `<div class="empty"><div class="em-ic">${icon('bill')}</div><b>Faturalarını bir kez gir</b>Net gün ya da aralık seç. Ödeyene kadar Telegram’dan hatırlatırım.</div>`}
-      ${due.length ? `<div class="section-h">Ödenecekler</div><div class="tasks">${due.map(o => row(o, t)).join('')}</div>` : ''}
-      ${next.length ? `<div class="section-h">Yaklaşan ödemeler</div><div class="group">${next.map(o => nextRow(o, t)).join('')}</div>` : ''}
-      ${table ? `<div class="section-h">Ödeme tablosu</div>${tableHTML(table, month, t)}` : ''}
-      ${BILL_GROUPS.map(([g, label], i) => `<div class="section-h">${i ? label : `Fatura ekle · ${label}`}</div>
-      <div class="bill-types">${Object.entries(BILL_TYPES).filter(([, v]) => v.group === g).map(([k, v]) => {
-        const n = items.filter(x => x.bill.type === k).length;
-        return `<button type="button" class="ico" data-b="new" data-type="${k}">${tile(v.cat)}${n ? `<em aria-label="${n} kayıt">${n}</em>` : ''}<span>${v.label}</span></button>`;
-      }).join('')}</div>`).join('')}
-      <p class="section-f bt-f">Aynı türden birden fazla ekleyebilirsin: iki telefon hattı, iki ChatGPT hesabı gibi. Adı ayırt etsin.</p>
-    </div>`;
+    return `<div class="form"><div class="seg bill-tabs" style="--i:${TABS.findIndex(x => x[0] === tab)}" role="group" aria-label="Faturalar">${TABS.map(([k, ic, label]) => `<button type="button" data-b="tab" data-view="${k}" aria-pressed="${k === tab}">${icon(ic)}${label}</button>`).join('')}</div>
+      ${tab === 'due' ? dueHTML(items, t) : tab === 'past' ? historyHTML(table, month, t) : typesHTML(items)}</div>`;
   };
   const sh = sheet({ title: 'Faturalar', left: 'Kapat', body: body(), onClose: () => off() });
-  const paint = () => {
-    const y = sh.body.scrollTop;
+  const paint = (top = false) => {
+    const y = top ? 0 : sh.body.scrollTop;
     sh.body.innerHTML = body();
     sh.body.scrollTop = y;
   };
-  const off = subscribe(paint);
+  const show = to => { tab = to; page = 0; month = ''; paint(true); };
+  const off = subscribe(() => paint());
   sh.body.addEventListener('click', async e => {
     const b = e.target.closest('[data-b]');
     if (!b) return;
     const { id, origin, type } = b.dataset;
+    if (b.dataset.b === 'tab') { haptic(); return show(b.dataset.view); }
     if (b.dataset.b === 'month') { month = b.dataset.m; haptic(); return paint(); }
     if (b.dataset.b === 'older' || b.dataset.b === 'newer') { page += b.dataset.b === 'older' ? 1 : -1; month = ''; haptic(); return paint(); }
-    if (b.dataset.b === 'new') { haptic(); openBill({ type }); }
+    if (b.dataset.b === 'new') { haptic(); openBill({ type, onSaved: () => show('due') }); }
     if (b.dataset.b === 'edit') { haptic(); openBill({ id, origin }); }
     if (b.dataset.b === 'pay') {
       haptic('success');
-      month = ''; page = 0; // tablo az önce ödenen aya döner
       await setPaid(id, origin, 'done');
       toast(`${periodName(origin)} dönemi tamam`, { label: 'Geri al', run: () => setPaid(id, origin, 'pending') });
     }

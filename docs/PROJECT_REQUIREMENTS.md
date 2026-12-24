@@ -72,3 +72,4 @@ Güncellik: **22 Kasım 2026**. Son istek, eski briefteki çelişen tercihin ön
 | --- | --- |
 | Fatura bir ayın 28'i ile bir sonraki ayın 5'i arasında olabilsin, o ayın aralığı gibi algılansın | Gün seçicide "Bir sonraki ayın günleri" bölümü; 28 Aralık – 5 Ocak tek dönemdir ve aralık faturası sayılır. Sesle ve Telegram'dan da anlaşılır. |
 | Sıradaki dönem ile son ödenenler birbirine karışıyor; tarihli, görsel tablo gibi mantıklı göster | Her fatura üstte tek yerde (Ödenecekler ya da Yaklaşan ödemeler); ödenenler aylık ödeme tablosunda, aya dokununca tarihi ve tutarıyla. |
+| Tabloda ikon yok, hâlâ iç içe ve karışık | Üç sekme (Ödenecek, Geçmiş, Ekle); her satırda türün renkli ikonu, tabloda işaret ikonları ve açıklaması. |

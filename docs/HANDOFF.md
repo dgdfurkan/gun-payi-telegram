@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **24 Aralık 2026**. Sürüm **5.13.0**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **24 Aralık 2026**. Sürüm **5.14.0**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,13 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 5.14
+
+- **Faturalar üç sekme:** Ödenecek (şimdi ödenecek + yaklaşan), Geçmiş (tablo + seçili ayın ödemeleri), Ekle (türler). 5.13'te hepsi alt alta tek sayfadaydı, karışık geliyordu. Fatura yokken sekme yerine doğrudan türler açılır; yeni fatura eklenince Ödenecek'e dönülür.
+- **İkonlar:** her satırda türün renkli ikonu (tabloda `tile sm`); durum düğmenin üstünde saat/ünlem ikonuyla. Tabloda sayı yerine işaret (`MARKS`): ✓ ödendi, saat bekliyor, ! gecikti, döngü otomatik (çekim günü geçti, işaretlenmedi), – atlandı, boş halka günü gelmedi, küçük nokta o ay fatura yok. Altında yalnız görünen işaretlerin açıklaması.
+- **`billTable`:** 5 ay, son sütun bu ay (erken ödenen varsa o ay); günü gelmemiş faturalar geçmişe girmez.
+- Sayfa içi sekmelerde `data-tab` kullanma: `app.js` bütün belgede dinler ve alt menüyü değiştirir. Burada `data-view` var.
 
 ## 5.13
 
