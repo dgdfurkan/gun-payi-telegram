@@ -50,7 +50,7 @@ export function itemRow(o, t, { stripe = false } = {}) {
   const ids = `data-id="${esc(o.id)}" data-origin="${esc(o.origin || '')}"`;
   // iOS tarzı: kart kayınca yanında ayrı, yuvarlak köşeli düğme açılır.
   return `<div class="swipe ${done ? 'is-done' : ''}" ${ids}>
-    <button type="button" class="sw-act sw-done" data-act="swipe-done" ${ids} aria-label="${done ? 'Geri al' : 'Tamamla'}"><span>${icon(done ? 'undo' : 'check')}<small>${done ? 'Geri al' : 'Tamamla'}</small></span></button>
+    <button type="button" class="sw-act sw-done" data-act="swipe-done" ${ids} aria-label="${done ? 'Geri Al' : 'Tamamla'}"><span>${icon(done ? 'undo' : 'check')}<small>${done ? 'Geri Al' : 'Tamamla'}</small></span></button>
     <button type="button" class="sw-act sw-del" data-act="swipe-del" ${ids} aria-label="Sil"><span>${icon('trash')}<small>Sil</small></span></button>
     <div class="task ${cls}" ${color ? `style="--c:${color}"` : ''} data-act="open" ${ids}>
       ${tile(key)}
@@ -79,7 +79,7 @@ function emptyDay(day, t) {
       <h3>${isToday ? 'Bugün Boş' : 'Plan Yok'}</h3>
       <p>${isToday ? 'Güne yer açık. Rahatla ya da yeni bir plan ekle.' : esc(fullDate(day)) + ' için henüz bir şey yok.'}</p>
       <button type="button" class="pill-primary" data-act="add" data-day="${day}">${icon('plus')}Plan Ekle</button></div>
-    <div class="starters"><span class="kicker">Hızlı başla</span><div class="chips-row">${STARTERS.map(([l, g, txt]) => `<button type="button" class="starter" data-act="add" data-text="${esc(txt)}">${icon(g)}${l}</button>`).join('')}</div></div>`;
+    <div class="starters"><span class="kicker">Hızlı Başla</span><div class="chips-row">${STARTERS.map(([l, g, txt]) => `<button type="button" class="starter" data-act="add" data-text="${esc(txt)}">${icon(g)}${l}</button>`).join('')}</div></div>`;
 }
 
 function swipeHint() {
@@ -152,7 +152,7 @@ export function renderPlan() {
     title = `${dd} ${MONTHS[m - 1]}${y !== +t.slice(0, 4) ? ' ' + y : ''}`;
   } else if (ctx.mode === 'week') {
     const diff = daysBetween(mondayOf(t), mondayOf(sel));
-    kicker = diff === 0 ? 'Bu hafta' : diff === 7 ? 'Gelecek hafta' : diff === -7 ? 'Geçen hafta' : 'Hafta';
+    kicker = diff === 0 ? 'Bu Hafta' : diff === 7 ? 'Gelecek Hafta' : diff === -7 ? 'Geçen Hafta' : 'Hafta';
     title = `${isoWeek(sel)}. Hafta`;
   } else {
     kicker = 'Takvim';
@@ -166,9 +166,9 @@ export function renderPlan() {
   if (ctx.mode === 'day') body = strip(sel, t) + dayBody(sel, t);
   else if (ctx.mode === 'week') body = weekBody(sel, t);
   else body = monthBody(sel, t);
-  const eye = `<button type="button" class="icon-btn ${showDone() ? 'on' : ''}" data-act="toggle-done" aria-pressed="${showDone()}" aria-label="${showDone() ? 'Tamamlananları gizle' : 'Tamamlananları göster'}">${icon(showDone() ? 'eye' : 'eyeOff')}</button>`;
+  const eye = `<button type="button" class="icon-btn ${showDone() ? 'on' : ''}" data-act="toggle-done" aria-pressed="${showDone()}" aria-label="${showDone() ? 'Tamamlananları Gizle' : 'Tamamlananları Göster'}">${icon(showDone() ? 'eye' : 'eyeOff')}</button>`;
   // Namaz vakitleri plan listesine karışmaz; açıksa kendi sayfasına buradan girilir.
-  const vakit = get().prefs.prayer.on ? `<button type="button" class="icon-btn" data-act="prayer" aria-label="Namaz vakitleri">${icon('mosque')}</button>` : '';
+  const vakit = get().prefs.prayer.on ? `<button type="button" class="icon-btn" data-act="prayer" aria-label="Namaz Vakitleri">${icon('mosque')}</button>` : '';
   return `${appbar('Plan', (off ? '<button type="button" class="pill-btn" data-act="today">Bugün</button>' : '') + vakit + eye)}
     <div class="page">${hero(kicker, title)}
     <div class="seg" style="--i:${['day', 'week', 'month'].indexOf(ctx.mode)}" role="group" aria-label="Görünüm">${seg}</div>${body}</div>`;
@@ -273,7 +273,7 @@ async function completeRow(wrap) {
   if (!undo && !showDone()) await flyOut(wrap, 1);  // gizliyken akıp gider
   else closeRow(wrap);                                 // görünürken üstü çizilir, yerinde kalır
   const before = await setDone(id, origin, undo ? 'pending' : 'done');
-  if (before && !undo) toast('Tamamlandı', { label: 'Geri al', run: () => commit(s => { const i = s.items.findIndex(x => x.id === id); if (i >= 0) s.items[i] = before; }).then(() => sync()) });
+  if (before && !undo) toast('Tamamlandı', { label: 'Geri Al', run: () => commit(s => { const i = s.items.findIndex(x => x.id === id); if (i >= 0) s.items[i] = before; }).then(() => sync()) });
 }
 
 export async function deleteRow(wrap) {
@@ -283,7 +283,7 @@ export async function deleteRow(wrap) {
   if (!item) return;
   let choice = 'all';
   if (item.repeat !== 'none' && origin) {
-    choice = await actions(`“${item.title}” tekrarlayan bir plan`, [{ label: 'Sadece bu günü sil', value: 'one' }, { label: 'Tüm seriyi sil', value: 'all', danger: true }]);
+    choice = await actions(`“${item.title}” tekrarlayan bir plan`, [{ label: 'Sadece Bu Günü Sil', value: 'one' }, { label: 'Tüm Seriyi Sil', value: 'all', danger: true }]);
     if (!choice) { closeRow(wrap); return; }
   }
   haptic('success');
@@ -294,7 +294,7 @@ export async function deleteRow(wrap) {
     else s.items = s.items.filter(z => z.id !== id);
   });
   sync();
-  toast(choice === 'one' ? 'Bu gün silindi' : 'Silindi', { label: 'Geri al', run: () => commit(s => { s.items = s.items.filter(z => z.id !== id).concat(before); }).then(() => sync()) });
+  toast(choice === 'one' ? 'Bu gün silindi' : 'Silindi', { label: 'Geri Al', run: () => commit(s => { s.items = s.items.filter(z => z.id !== id).concat(before); }).then(() => sync()) });
 }
 
 export function bindSwipe(view) {

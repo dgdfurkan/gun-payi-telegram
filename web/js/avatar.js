@@ -32,17 +32,17 @@ export function openAvatarSheet(onDone) {
   let frame = a.frame || 'none';
   let crop = null; // { img, w, h, s, min, x, y }
   const sh = sheet({
-    title: 'Profil fotoğrafı', right: 'Kaydet',
+    title: 'Profil Fotoğrafı', right: 'Kaydet',
     body: `<div class="form av-form">
-      <div class="crop-wrap"><div class="crop" aria-label="Fotoğrafı kaydır ve yakınlaştır">${a.img ? `<img class="crop-img static" src="${a.img}" alt="">` : `<div class="crop-empty">${icon('camera')}<span>Fotoğraf seç</span></div>`}</div>
+      <div class="crop-wrap"><div class="crop" aria-label="Fotoğrafı kaydır ve yakınlaştır">${a.img ? `<img class="crop-img static" src="${a.img}" alt="">` : `<div class="crop-empty">${icon('camera')}<span>Fotoğraf Seç</span></div>`}</div>
         <div class="crop-ring av-${frame}"></div></div>
       <input type="range" class="zoom" min="1" max="4" step="0.01" value="1" aria-label="Yakınlaştır" hidden>
       <p class="crop-hint" hidden>Parmağınla kaydır, iki parmakla yakınlaştır</p>
       <div class="section-h">Çerçeve</div>
       <div class="frames">${FRAMES.map(([k, l]) => `<button type="button" class="fr ${frame === k ? 'on' : ''}" data-fr="${k}"><span class="av av-${k}">${a.img ? `<img src="${a.img}" alt="">` : '<b></b>'}</span><span>${l}</span></button>`).join('')}</div>
       <div class="group">
-        <label class="cell"><span class="cell-ic">${icon('camera')}</span><span class="cell-label">${a.img ? 'Yeni fotoğraf seç' : 'Fotoğraf seç'}</span><input type="file" accept="image/*" hidden></label>
-        ${a.img ? `<button type="button" class="cell danger" data-x="remove">Fotoğrafı kaldır</button>` : ''}
+        <label class="cell"><span class="cell-ic">${icon('camera')}</span><span class="cell-label">${a.img ? 'Yeni Fotoğraf Seç' : 'Fotoğraf Seç'}</span><input type="file" accept="image/*" hidden></label>
+        ${a.img ? `<button type="button" class="cell danger" data-x="remove">Fotoğrafı Kaldır</button>` : ''}
       </div>
     </div>`,
     onRight: api => {

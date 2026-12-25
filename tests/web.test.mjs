@@ -83,10 +83,10 @@ test('etiketler kısa ve Türkçe', () => {
   assert.equal(remindersLabel([15, 10]), '10, 15 dk önce');
   assert.equal(remindersLabel([0]), 'Vaktinde');
   assert.equal(remindersLabel([0, 10, 60, 1440]), 'Vaktinde · 10 dk · 1 saat · 1 gün önce');
-  assert.equal(remindersLabel([]), 'Hatırlatma yok');
-  assert.equal(repeatLabel(item({ repeat: 'weekly', weekdays: [6, 0] })), 'Hafta sonları');
+  assert.equal(remindersLabel([]), 'Hatırlatma Yok');
+  assert.equal(repeatLabel(item({ repeat: 'weekly', weekdays: [6, 0] })), 'Hafta Sonları');
   assert.equal(repeatLabel(item({ repeat: 'weekly', weekdays: [5] })), 'Her Cuma');
-  assert.equal(repeatLabel(item({ date: '2026-12-05', repeat: 'monthly' })), "Her ayın 5'i");
+  assert.equal(repeatLabel(item({ date: '2026-12-05', repeat: 'monthly' })), "Her Ayın 5'i");
 });
 
 test('service worker kabuk listesi ve sürüm tutarlı', () => {
@@ -236,4 +236,15 @@ test('kullanılan her simge tanımlı', () => {
   const used = new Set([...src.matchAll(/\bicon\('([\w]+)'/g), ...src.matchAll(/glyph: '([\w]+)'/g)].map(m => m[1]));
   assert.ok(used.has('vIkindi') && used.has('mosque'));
   assert.deepEqual([...used].filter(n => !icon(n).includes('<', 5)), []);
+});
+
+// Başlık, satır adı ve düğmelerde her sözcük büyük harfle başlar; bağlaçlar, ekler ve "dk" küçük kalır.
+test('başlıklar ve düğmeler başlık yazımıyla yazılır', () => {
+  const small = /^(?:ve|ile|ya|da|de|mi|mı|mu|mü|için|dk|sa)$/u, bad = [];
+  const spots = [/class="section-h[^"]*"[^>]*>([^<$]+)/g, /class="cell-label[^"]*"[^>]*>([^<$]+)/g, /<h[1-4][^>]*>([^<$]+)/g, /<button[^>]*>(?:\$\{icon\([^)]*\)\})?([^<>$`{}]+)<\/button>/g, /(?:title|left|right|label): '([^']+)'/g, /confirmDanger\([^,]+, '([^']+)'/g, /\[\[?'([^']+)', `[a-z]/g];
+  for (const dir of ['../web/js/', '../worker/']) for (const f of readdirSync(new URL(dir, import.meta.url)).filter(x => x.endsWith('.js') && !['steps.js', 'ai.js', 'parse.js'].includes(x))) {
+    const src = readFileSync(new URL(dir + f, import.meta.url), 'utf8');
+    for (const re of spots) for (const [, t] of src.matchAll(re)) if (t.trim().split(/[\s·]+/).some((w, i) => /^\p{Ll}/u.test(w) && !(i && small.test(w)))) bad.push(`${f}: ${t.trim()}`);
+  }
+  assert.deepEqual(bad, []);
 });

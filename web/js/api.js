@@ -68,6 +68,9 @@ export const pause = paused => call('pause', { body: { paused } });
 // Namaz vakitleri: bağlantı gerekmez, yalnız yer numarası gider. Deneme mesajı bağlı sohbete düşer.
 export const vakitler = id => call(`vakit?yer=${Number(id)}`, { method: 'GET', auth: false });
 export const testVakit = key => call('vakit-test', { body: { key } });
+// Sıradaki ayet ve Akıllı Takip'in öğrendikleri sunucuda durur.
+export const ayet = (body = {}) => call('ayet', { body });
+export const akil = (body = {}) => call('akil', { body });
 export const aiParse = (text, tz) => call('parse', { body: { text, now: Date.now(), tz } });
 
 // Senkron: önce bekleyen olayları uygula, sonra yerel planları aynala.
@@ -83,7 +86,7 @@ export function sync(now = false) {
     try {
       for (let i = 0; i < 6; i++) {
         const s = get();
-        const r = await call('sync', { body: { proto: 5, cursor: s.sync.cursor || 0, items: s.items, prefs: s.prefs } });
+        const r = await call('sync', { body: { proto: 6, cursor: s.sync.cursor || 0, items: s.items, prefs: s.prefs } });
         if (r.events?.length) {
           await commit(d => { for (const e of r.events) applyEvent(d, e); d.sync.cursor = r.cursor; });
           continue;

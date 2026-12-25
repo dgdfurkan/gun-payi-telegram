@@ -2,6 +2,7 @@
 import { itemsOn, dayAdd, dayAt, mondayOf, dayLabel, MONTHS, remindersLabel, patchOccurrence, movedTo, sortRems, isTime } from './core.js';
 import { get, commit, backupText, parseBackup, dropOldBills } from './store.js';
 import { prayerSummary } from './prayerview.js';
+import { openAssist, assistSummary } from './assistview.js';
 import { icon } from './icons.js';
 import { $, esc, haptic, toast, sheet, confirmDanger, copyText, actions, applyTheme } from './ui.js';
 import { ctx, today } from './ctx.js';
@@ -13,7 +14,7 @@ import { catOf } from './categories.js';
 import { tile, wheelHTML, bindWheel, reminderHTML, handleCustom, toggleReminder, withTypedReminder } from './pickers.js';
 import { VERSION } from './version.js';
 
-const COLOR_DOTS = [['yesil', 'Nane', '#006c49', '#10b981'], ['indigo', 'İndigo', '#5140c8', '#7c6cf2'], ['mor', 'Lavanta', '#6b2fd3', '#9a6bff'], ['mavi', 'Okyanus', '#0b57d0', '#3b8bff'], ['gunbatimi', 'Gün batımı', '#b8430d', '#fb7a2b']];
+const COLOR_DOTS = [['yesil', 'Nane', '#006c49', '#10b981'], ['indigo', 'İndigo', '#5140c8', '#7c6cf2'], ['mor', 'Lavanta', '#6b2fd3', '#9a6bff'], ['mavi', 'Okyanus', '#0b57d0', '#3b8bff'], ['gunbatimi', 'Gün Batımı', '#b8430d', '#fb7a2b']];
 const MODE_LIST = [['light', 'Açık'], ['dark', 'Koyu'], ['system', 'Sistem']];
 const searchIcon = '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>';
 
@@ -24,7 +25,7 @@ export function renderNotes() {
   const list = q ? notes.filter(n => n.text.toLocaleLowerCase('tr').includes(q)) : notes;
   const fmt = iso => { const d = new Date(iso); const t = today(); const day = d.toLocaleDateString('sv-SE'); return day === t ? d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }); };
   let body = '';
-  if (!notes.length) body = `<div class="empty"><div class="em-ic">${icon('notes')}</div><b>Henüz not yok</b>Aklına geleni yaz ya da Telegram'dan “not: …” gönder.<br><button type="button" data-act="add-note">+ Not ekle</button></div>`;
+  if (!notes.length) body = `<div class="empty"><div class="em-ic">${icon('notes')}</div><b>Henüz Not Yok</b>Aklına geleni yaz ya da Telegram'dan “not: …” gönder.<br><button type="button" data-act="add-note">+ Not Ekle</button></div>`;
   else if (!list.length) body = `<div class="empty">Sonuç yok.</div>`;
   else body = `<div class="notes">${list.map(n => {
     const [first, ...rest] = n.text.split('\n');
@@ -62,7 +63,7 @@ export function renderReview() {
   const pct = total ? Math.round((done / total) * 100) : 0;
   const past = s.reviews.filter(r => r.week !== mon && r.answers.some(a => a?.trim())).sort((a, b) => b.week.localeCompare(a.week)).slice(0, 8);
   return `${appbar('Özet')}<div class="page">
-    ${hero('Bu hafta', range)}
+    ${hero('Bu Hafta', range)}
     <div class="stats">
       <div class="stat"><b>${done}<small> / ${total}</small></b><span>Tamamlanan Plan</span><div class="track"><i style="width:${pct}%"></i></div></div>
       <div class="stat"><b>${upcoming}</b><span>Gelecek Hafta Plan${inbox ? ` · ${inbox} Yapılacak` : ''}</span></div>
@@ -74,7 +75,7 @@ export function renderReview() {
     <div class="sec-h"><h3>Haftalık Değerlendirme</h3></div>
     <div class="group">${QUESTIONS.map((q, i) => `<div class="q"><label for="q${i}">${esc(q)}</label><textarea id="q${i}" rows="1" data-q="${i}" placeholder="Kısa bir not…">${esc(review.answers[i] || '')}</textarea></div>`).join('')}</div>
     <p class="section-f">Cevaplar yalnız bu cihazda saklanır.</p>
-    ${past.length ? `<div class="section-h">Önceki haftalar</div><div class="group">${past.map(r => `<button type="button" class="cell" data-act="past-review" data-week="${r.week}"><span class="cell-label">${+r.week.slice(8)} ${MONTHS[+r.week.slice(5, 7) - 1]} haftası<small>${esc((r.answers.find(a => a?.trim()) || '').slice(0, 60))}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>` : ''}
+    ${past.length ? `<div class="section-h">Önceki Haftalar</div><div class="group">${past.map(r => `<button type="button" class="cell" data-act="past-review" data-week="${r.week}"><span class="cell-label">${+r.week.slice(8)} ${MONTHS[+r.week.slice(5, 7) - 1]} Haftası<small>${esc((r.answers.find(a => a?.trim()) || '').slice(0, 60))}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>` : ''}
   </div>`;
 }
 
@@ -90,24 +91,24 @@ export function renderSettings() {
     const nextText = nx ? new Date(nx).toLocaleString('tr-TR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'yok';
     tg = `<div class="group">
       <div class="cell"><span class="cell-ic tg">${icon('tg')}</span><span class="cell-label"><span class="status-dot on"></span>Bağlı${l.name ? ` · ${esc(l.name)}` : ''}<small>Sıradaki hatırlatma: ${esc(nextText)}</small></span></div>
-      <button type="button" class="cell" data-act="tg-test" data-delay="0"><span class="cell-ic">${icon('send')}</span><span class="cell-label">Deneme mesajı gönder</span></button>
-      <button type="button" class="cell" data-act="tg-test" data-delay="60"><span class="cell-ic orange">${icon('clock')}</span><span class="cell-label">1 dk sonra dene<small>Uygulamayı kapat, mesaj yine gelsin</small></span></button>
-      <label class="cell"><span class="cell-ic green">${icon('sun')}</span><span class="cell-label">Sabah özeti${s.prefs.digest.on ? `<small>Her gün ${s.prefs.digest.time}</small>` : ''}</span><span class="switch"><input type="checkbox" data-input="digest" ${s.prefs.digest.on ? 'checked' : ''}><span></span></span></label>
-      <label class="cell"><span class="cell-ic gray">${icon('pause')}</span><span class="cell-label">Hatırlatmaları duraklat</span><span class="switch"><input type="checkbox" data-input="pause" ${sync?.paused || statusCache?.paused ? 'checked' : ''}><span></span></span></label>
+      <button type="button" class="cell" data-act="tg-test" data-delay="0"><span class="cell-ic">${icon('send')}</span><span class="cell-label">Deneme Mesajı Gönder</span></button>
+      <button type="button" class="cell" data-act="tg-test" data-delay="60"><span class="cell-ic orange">${icon('clock')}</span><span class="cell-label">1 dk Sonra Dene<small>Uygulamayı kapat, mesaj yine gelsin</small></span></button>
+      <label class="cell"><span class="cell-ic green">${icon('sun')}</span><span class="cell-label">Sabah Özeti${s.prefs.digest.on ? `<small>Her gün ${s.prefs.digest.time}</small>` : ''}</span><span class="switch"><input type="checkbox" data-input="digest" ${s.prefs.digest.on ? 'checked' : ''}><span></span></span></label>
+      <label class="cell"><span class="cell-ic gray">${icon('pause')}</span><span class="cell-label">Hatırlatmaları Duraklat</span><span class="switch"><input type="checkbox" data-input="pause" ${sync?.paused || statusCache?.paused ? 'checked' : ''}><span></span></span></label>
     </div>
     <p class="section-f">${sync?.error ? `Son eşitleme hatası: ${esc(sync.error)}` : 'Bota yazarak ya da sesli mesajla da ekleyebilirsin.'}</p>`;
   } else {
     const waiting = api.linking();
     tg = linkErr
-      ? `<div class="group"><div class="cell"><span class="cell-ic tg">${icon('tg')}</span><span class="cell-label">Telegram botu hazır değil<small>${esc(linkErr)}</small></span></div></div>`
-      : `${linkInfo ? `<a class="big-btn tg" href="${esc(linkInfo.url)}" target="_blank" rel="noopener" data-act="tg-go">${icon('tg')}${waiting ? 'Telegram’ı tekrar aç' : 'Telegram’a bağlan'}</a>` : `<button type="button" class="big-btn tg" disabled>${icon('tg')}Hazırlanıyor…</button>`}
+      ? `<div class="group"><div class="cell"><span class="cell-ic tg">${icon('tg')}</span><span class="cell-label">Telegram Botu Hazır Değil<small>${esc(linkErr)}</small></span></div></div>`
+      : `${linkInfo ? `<a class="big-btn tg" href="${esc(linkInfo.url)}" target="_blank" rel="noopener" data-act="tg-go">${icon('tg')}${waiting ? 'Telegram’ı Tekrar Aç' : 'Telegram’a Bağlan'}</a>` : `<button type="button" class="big-btn tg" disabled>${icon('tg')}Hazırlanıyor…</button>`}
          <p class="section-f">${waiting ? '<b>Telegram’da Başlat’a dokun</b>, sonra buraya dön.' : 'Telegram açılır, <b>Başlat</b>’a dokunursun; hepsi bu.'}</p>`;
   }
   const rem = s.prefs.reminderDefaults;
   const modeIdx = Math.max(0, MODE_LIST.findIndex(([k]) => k === s.prefs.mode));
   return `${appbar('Ayarlar')}<div class="page">
     <div class="group"><div class="profile"><button type="button" class="profile-av" data-act="avatar" aria-label="Profil fotoğrafı">${avatarHTML('lg')}<span class="cam">${icon('camera')}</span></button><label style="flex:1;min-width:0"><input type="text" value="${esc(s.prefs.name)}" placeholder="Adın" data-input="name" enterkeyhint="done" autocomplete="given-name"><small>Fotoğrafa dokun: resim ve çerçeve seç</small></label></div></div>
-    ${canRenew() ? `<div class="group"><button type="button" class="cell" data-act="renew"><span class="cell-ic">${icon('sun')}</span><span class="cell-label">Açılış ekranını yenile<small>Siyah ekrandaki logoyu kaldırır, veriler taşınır</small></span>${icon('chevR', 'chev')}</button></div>` : ''}
+    ${canRenew() ? `<div class="group"><button type="button" class="cell" data-act="renew"><span class="cell-ic">${icon('sun')}</span><span class="cell-label">Açılış Ekranını Yenile<small>Siyah ekrandaki logoyu kaldırır, veriler taşınır</small></span>${icon('chevR', 'chev')}</button></div>` : ''}
     <div class="section-h">Görünüm</div>
     <div class="group">
       <div class="look"><span>Renk</span><div class="dots-pick">${COLOR_DOTS.map(([k, label, p, pc]) => `<button type="button" class="dot-c ${s.prefs.color === k ? 'on' : ''}" data-act="color" data-c="${k}" style="--dp:${p};--dc:${pc}" aria-label="${label}"></button>`).join('')}</div></div>
@@ -116,20 +117,22 @@ export function renderSettings() {
     <div class="section-h">Telegram</div>${tg}
     <div class="section-h">Hatırlatma</div>
     <div class="group">
-      <button type="button" class="cell" data-act="def-rem"><span class="cell-ic">${icon('bell')}</span><span class="cell-label">Saatli planlar<small>${esc(remindersLabel(rem))}</small></span>${icon('chevR', 'chev')}</button>
-      <button type="button" class="cell" data-act="allday-time"><span class="cell-ic orange">${icon('clock')}</span><span class="cell-label">Saatsiz planlar<small>Hatırlatma bu saatte gelir</small></span><span class="cell-value">${s.prefs.allDayTime}</span>${icon('chevR', 'chev')}</button>
-      ${s.prefs.digest.on ? `<button type="button" class="cell" data-act="digest-at"><span class="cell-ic green">${icon('sun')}</span><span class="cell-label">Sabah özeti saati</span><span class="cell-value">${s.prefs.digest.time}</span>${icon('chevR', 'chev')}</button>` : ''}
+      <button type="button" class="cell" data-act="def-rem"><span class="cell-ic">${icon('bell')}</span><span class="cell-label">Saatli Planlar<small>${esc(remindersLabel(rem))}</small></span>${icon('chevR', 'chev')}</button>
+      <button type="button" class="cell" data-act="allday-time"><span class="cell-ic orange">${icon('clock')}</span><span class="cell-label">Saatsiz Planlar<small>Hatırlatma bu saatte gelir</small></span><span class="cell-value">${s.prefs.allDayTime}</span>${icon('chevR', 'chev')}</button>
+      ${s.prefs.digest.on ? `<button type="button" class="cell" data-act="digest-at"><span class="cell-ic green">${icon('sun')}</span><span class="cell-label">Sabah Özeti Saati</span><span class="cell-value">${s.prefs.digest.time}</span>${icon('chevR', 'chev')}</button>` : ''}
     </div>
-    <div class="section-h">Namaz vakitleri</div>
-    <div class="group"><button type="button" class="cell" data-act="prayer"><span class="cell-ic">${icon('mosque')}</span><span class="cell-label">Vakit hatırlatmaları<small>İlçene göre, istersen ayetle</small></span><span class="cell-value">${esc(prayerSummary())}</span>${icon('chevR', 'chev')}</button></div>
-    <div class="section-h">Hızlı ekleme</div>
-    <div class="group"><button type="button" class="cell" data-act="widget"><span class="cell-ic">${icon('widget')}</span><span class="cell-label">Ana ekrandan ekle<small>Telegram widget’ı ya da Siri kısayolu</small></span>${icon('chevR', 'chev')}</button></div>
+    <div class="section-h">Akıllı Takip</div>
+    <div class="group"><button type="button" class="cell" data-act="assist"><span class="cell-ic">${icon('brain')}</span><span class="cell-label">İşlerin Devamı<small>Sıradaki adımı sorar, düzenini öğrenir</small></span><span class="cell-value">${assistSummary()}</span>${icon('chevR', 'chev')}</button></div>
+    <div class="section-h">Namaz Vakitleri</div>
+    <div class="group"><button type="button" class="cell" data-act="prayer"><span class="cell-ic">${icon('mosque')}</span><span class="cell-label">Vakit Hatırlatmaları<small>İlçene göre, istersen ayetle</small></span><span class="cell-value">${esc(prayerSummary())}</span>${icon('chevR', 'chev')}</button></div>
+    <div class="section-h">Hızlı Ekleme</div>
+    <div class="group"><button type="button" class="cell" data-act="widget"><span class="cell-ic">${icon('widget')}</span><span class="cell-label">Ana Ekrandan Ekle<small>Telegram widget’ı ya da Siri kısayolu</small></span>${icon('chevR', 'chev')}</button></div>
     <div class="section-h">Veri</div>
     <div class="group">
-      <button type="button" class="cell" data-act="backup-copy"><span class="cell-ic green">${icon('copy')}</span><span class="cell-label">Yedeği kopyala</span></button>
-      <button type="button" class="cell" data-act="backup-paste"><span class="cell-ic orange">${icon('inbox')}</span><span class="cell-label">Yedeği yapıştır<small>Eski Gün Payı yedeği de olur</small></span></button>
-      ${l ? `<button type="button" class="cell danger" data-act="tg-unlink">Telegram bağlantısını kes</button>` : ''}
-      <button type="button" class="cell danger" data-act="wipe">Tüm verileri sil</button>
+      <button type="button" class="cell" data-act="backup-copy"><span class="cell-ic green">${icon('copy')}</span><span class="cell-label">Yedeği Kopyala</span></button>
+      <button type="button" class="cell" data-act="backup-paste"><span class="cell-ic orange">${icon('inbox')}</span><span class="cell-label">Yedeği Yapıştır<small>Eski Gün Payı yedeği de olur</small></span></button>
+      ${l ? `<button type="button" class="cell danger" data-act="tg-unlink">Telegram Bağlantısını Kes</button>` : ''}
+      <button type="button" class="cell danger" data-act="wipe">Tüm Verileri Sil</button>
     </div>
     <p class="version">Gün Payı ${VERSION} · Veriler bu telefonda</p></div>`;
 }
@@ -182,28 +185,28 @@ function widgetSheet() {
   const scHref = standalone ? `x-safari-https://${location.host}/kisayol.shortcut` : '/kisayol.shortcut';
   const bot = l?.bot || 'hatirlat_gunduz_bot';
   sheet({
-    title: 'Ana ekrandan ekle', left: 'Kapat',
+    title: 'Ana Ekrandan Ekle', left: 'Kapat',
     body: `<div class="form">
-      <div class="wg-hero"><div class="wg-ic">${icon('mic')}</div><div><b>Ana ekrandan tek dokunuşla ekle</b><span>İki yol var. İkisi de mikrofon iznini her seferinde sormaz.</span></div></div>
+      <div class="wg-hero"><div class="wg-ic">${icon('mic')}</div><div><b>Ana Ekrandan Tek Dokunuşla Ekle</b><span>İki yol var. İkisi de mikrofon iznini her seferinde sormaz.</span></div></div>
       ${l ? `
-      <div class="section-h">1 · Telegram widget’ı · kurulumsuz</div>
-      <div class="step"><span class="step-n">${icon('tg')}</span><div class="step-b"><b>Bot sohbetini ana ekrana koy</b>
+      <div class="section-h">1 · Telegram Widget’ı · Kurulumsuz</div>
+      <div class="step"><span class="step-n">${icon('tg')}</span><div class="step-b"><b>Bot Sohbetini Ana Ekrana Koy</b>
         <div class="howto"><div>${icon('plan')}Ana ekranda boş yere basılı tut</div><div>${icon('plus')}Düzenle → Widget Ekle → Telegram</div><div>${icon('tg')}Widget’ı düzenle → Gün Payı botu</div></div>
         <p>Widget’a dokun, mikrofona basılı tutup konuş. Bot taslağı gösterir, <b>Ekle</b> dersin.</p>
-        <a class="big-btn tg" href="https://t.me/${esc(bot)}" target="_blank" rel="noopener">${icon('tg')}Botu aç</a></div></div>
-      <div class="section-h">2 · Siri kısayolu · uygulama açılmaz</div>
-      <div class="step" data-step="1"><span class="step-n">1</span><div class="step-b"><b>Kısayolu ekle</b>
+        <a class="big-btn tg" href="https://t.me/${esc(bot)}" target="_blank" rel="noopener">${icon('tg')}Botu Aç</a></div></div>
+      <div class="section-h">2 · Siri Kısayolu · Uygulama Açılmaz</div>
+      <div class="step" data-step="1"><span class="step-n">1</span><div class="step-b"><b>Kısayolu Ekle</b>
           <p>Dokununca kodun kopyalanır ve <b>Safari</b> açılır. İndirmek isterse <b>İndir</b>, sonra dosyaya dokun. Kısayollar “Bağlantı kodu” sorunca <b>yapıştır</b> → <b>Kısayol Ekle</b>.</p>
-          <a class="big-btn" href="${scHref}" rel="noopener" data-x="sc">${icon('widget')}Kısayolu ekle</a></div></div>
-      <div class="step"><span class="step-n">2</span><div class="step-b"><b>Widget’ı koy</b>
+          <a class="big-btn" href="${scHref}" rel="noopener" data-x="sc">${icon('widget')}Kısayolu Ekle</a></div></div>
+      <div class="step"><span class="step-n">2</span><div class="step-b"><b>Widget’ı Koy</b>
           <div class="howto"><div>${icon('plan')}Ana ekranda boş yere basılı tut</div><div>${icon('plus')}Düzenle → Widget Ekle</div><div>${icon('widget')}Kısayollar → Gün Payı’na ekle</div></div>
           <p>Dokun, “Yarın 9’da spor” de. Plana eklenir. “Hey Siri, Gün Payı’na ekle” de çalışır.</p></div></div>
-      <details class="manual"><summary>Kısayol yine açılmazsa elle kur</summary><ol class="steps">
+      <details class="manual"><summary>Kısayol Yine Açılmazsa Elle Kur</summary><ol class="steps">
           <li>Kısayollar → <b>+</b> → <b>Metni Dikte Et</b> (Türkçe).</li>
           <li><b>URL’nin İçeriğini Al</b>: <code>${esc(url)}</code>, Yöntem <b>POST</b>, Başlık <b>Authorization</b> = <code>Bearer</code> + boşluk + kod, Gövde <b>JSON</b>: <b>text</b> = Dikte Edilen Metin.</li>
           <li><b>Bildirim Göster</b>: URL’nin İçeriği.</li></ol>
-          <button type="button" class="chip" data-x="copy" style="margin:4px 0 6px">${icon('copy')}Kodu kopyala</button></details>`
-      : `<div class="empty"><div class="em-ic">${icon('tg')}</div><b>Önce Telegram’a bağlan</b>İki yol da planı senin sunucuna gönderir; bunun için tek seferlik bağlantı gerekir.</div>`}
+          <button type="button" class="chip" data-x="copy" style="margin:4px 0 6px">${icon('copy')}Kodu Kopyala</button></details>`
+      : `<div class="empty"><div class="em-ic">${icon('tg')}</div><b>Önce Telegram’a Bağlan</b>İki yol da planı senin sunucuna gönderir; bunun için tek seferlik bağlantı gerekir.</div>`}
     </div>`,
     onMount: sh => sh.body.addEventListener('click', e => {
       const x = e.target.closest('[data-x]')?.dataset.x;
@@ -226,8 +229,8 @@ async function pasteBackup() {
     const s = get();
     const move = readMove(JSON.parse(String(raw).trim()));
     if (move) {
-      if (data.skipped.length) { toast('Kopya eksik görünüyor. Eski simgede “Yeniden kopyala”ya dokun.'); return false; }
-      if ((s.items.length || s.notes.length) && !(await confirmDanger('Bu simgedeki her şey taşınan verilerle değişsin mi?', 'Taşınanlarla değiştir'))) return false;
+      if (data.skipped.length) { toast('Kopya eksik görünüyor. Eski simgede “Yeniden Kopyala”ya dokun.'); return false; }
+      if ((s.items.length || s.notes.length) && !(await confirmDanger('Bu simgedeki her şey taşınan verilerle değişsin mi?', 'Taşınanlarla Değiştir'))) return false;
       await applyMove(data, move);
       haptic('success');
       toast(`Taşındı: ${data.items.length} plan, ${data.notes.length} not. Eski simgeyi silebilirsin`);
@@ -235,7 +238,7 @@ async function pasteBackup() {
     }
     const sum = `${data.items.length} plan, ${data.notes.length} not${data.legacy ? ' (eski uygulama)' : ''}`;
     const choice = s.items.length || s.notes.length
-      ? await actions(`Yedekte ${sum} var.`, [{ label: 'Mevcut verilere ekle', value: 'merge' }, { label: 'Her şeyi yedekle değiştir', value: 'replace', danger: true }])
+      ? await actions(`Yedekte ${sum} var.`, [{ label: 'Mevcut Verilere Ekle', value: 'merge' }, { label: 'Her Şeyi Yedekle Değiştir', value: 'replace', danger: true }])
       : 'replace';
     if (!choice) return false;
     const before = structuredClone({ items: s.items, notes: s.notes, reviews: s.reviews, prefs: s.prefs });
@@ -249,14 +252,14 @@ async function pasteBackup() {
       d.onboarded = true;
     });
     haptic('success');
-    toast(`Yüklendi: ${sum}`, { label: 'Geri al', run: () => commit(d => Object.assign(d, before)) });
+    toast(`Yüklendi: ${sum}`, { label: 'Geri Al', run: () => commit(d => Object.assign(d, before)) });
     api.sync();
     return true;
   };
   if (text.trim().startsWith('{')) { await apply(text); return; }
   const sh = sheet({
     title: 'Yapıştır', right: 'Yükle',
-    body: `<div class="form"><p class="section-f" style="padding-top:12px">Eski simgede ya da <b>Ayarlar → Yedeği kopyala</b> ile kopyaladığını buraya yapıştır.</p><div class="group" style="margin-top:10px"><textarea class="note-input" style="min-height:30vh;font:13px ui-monospace,Menlo,monospace" placeholder="{ … }" aria-label="Yedek"></textarea></div></div>`,
+    body: `<div class="form"><p class="section-f" style="padding-top:12px">Eski simgede ya da <b>Ayarlar → Yedeği Kopyala</b> ile kopyaladığını buraya yapıştır.</p><div class="group" style="margin-top:10px"><textarea class="note-input" style="min-height:30vh;font:13px ui-monospace,Menlo,monospace" placeholder="{ … }" aria-label="Yedek"></textarea></div></div>`,
     onRight: async api2 => { if (await apply($('textarea', api2.body).value)) api2.close(); },
   });
   $('textarea', sh.body).focus({ preventScroll: true });
@@ -265,14 +268,14 @@ async function pasteBackup() {
 function pastReview(week) {
   const r = get().reviews.find(x => x.week === week);
   if (!r) return;
-  sheet({ title: `${+week.slice(8)} ${MONTHS[+week.slice(5, 7) - 1]} haftası`, left: 'Kapat', body: `<div class="form"><div class="group" style="margin-top:8px">${QUESTIONS.map((q, i) => `<div class="q"><label>${esc(q)}</label><div style="white-space:pre-wrap;-webkit-user-select:text;user-select:text">${esc(r.answers[i] || 'Boş')}</div></div>`).join('')}</div></div>` });
+  sheet({ title: `${+week.slice(8)} ${MONTHS[+week.slice(5, 7) - 1]} Haftası`, left: 'Kapat', body: `<div class="form"><div class="group" style="margin-top:8px">${QUESTIONS.map((q, i) => `<div class="q"><label>${esc(q)}</label><div style="white-space:pre-wrap;-webkit-user-select:text;user-select:text">${esc(r.answers[i] || 'Boş')}</div></div>`).join('')}</div></div>` });
 }
 
 function defaultRemSheet() {
   let list = [...get().prefs.reminderDefaults];
   const body = () => `<div class="form"><div class="group pad">${reminderHTML(list)}</div><p class="section-f">Cümlede hatırlatma söylemediğin saatli planlarda geçerlidir.</p></div>`;
   const sh = sheet({
-    title: 'Saatli planlar', right: 'Bitti', body: body(),
+    title: 'Saatli Planlar', right: 'Bitti', body: body(),
     onRight: async a => {
       list = withTypedReminder(a.body, list) || list;
       await commit(s => { s.prefs.reminderDefaults = list; });
@@ -317,13 +320,14 @@ export const pageActs = {
     try { await api.test(+el.dataset.delay); toast(+el.dataset.delay ? '1 dk içinde Telegram’a gelecek' : 'Gönderildi, Telegram’a bak'); } catch (e) { toast(e.message); }
   },
   'tg-unlink': async () => {
-    if (!(await confirmDanger('Telegram bağlantısı kesilsin mi? Planların telefonda kalır.', 'Bağlantıyı kes'))) return;
+    if (!(await confirmDanger('Telegram bağlantısı kesilsin mi? Planların telefonda kalır.', 'Bağlantıyı Kes'))) return;
     await api.unlink(); toast('Bağlantı kesildi'); prepareLink(true); ctx.render();
   },
   'def-rem': () => { haptic(); defaultRemSheet(); },
-  'allday-time': () => { haptic(); timeSheet('Hatırlatma saati', get().prefs.allDayTime, (s, v) => { s.prefs.allDayTime = v; }); },
-  'digest-at': () => { haptic(); timeSheet('Sabah özeti', get().prefs.digest.time, (s, v) => { s.prefs.digest.time = v; }); },
+  'allday-time': () => { haptic(); timeSheet('Hatırlatma Saati', get().prefs.allDayTime, (s, v) => { s.prefs.allDayTime = v; }); },
+  'digest-at': () => { haptic(); timeSheet('Sabah Özeti', get().prefs.digest.time, (s, v) => { s.prefs.digest.time = v; }); },
   renew: () => { haptic(); openMove(); },
+  assist: () => { haptic(); openAssist(); },
   widget: () => widgetSheet(),
   avatar: () => { haptic(); openAvatarSheet(() => ctx.render()); },
   color: el => {
@@ -341,7 +345,7 @@ export const pageActs = {
   'backup-copy': async () => { haptic(); toast((await copyText(backupText())) ? 'Yedek panoya kopyalandı' : 'Kopyalanamadı'); },
   'backup-paste': () => pasteBackup(),
   wipe: async () => {
-    if (!(await confirmDanger('Bu telefondaki tüm planlar ve notlar silinsin mi? Geri alınamaz.', 'Hepsini sil'))) return;
+    if (!(await confirmDanger('Bu telefondaki tüm planlar ve notlar silinsin mi? Geri alınamaz.', 'Hepsini Sil'))) return;
     if (api.link()) await api.unlink();
     await commit(s => { s.items = []; s.notes = []; s.reviews = []; s.sync = { cursor: 0 }; });
     await dropOldBills().catch(() => {});

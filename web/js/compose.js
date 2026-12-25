@@ -31,7 +31,7 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
       <div class="cmp-ex"><div class="cmp-ex-h">${icon('sparkle')}Hızlı öneriler</div><div class="chips-row">${EXAMPLES.map(([e, g]) => `<button type="button" data-ex="${esc(e)}">${icon(g)}${esc(e)}</button>`).join('')}</div></div>
       <div class="cmp-bar">
         ${voiceSupported() ? `<button type="button" class="mic-big" aria-label="Konuş">${icon('mic')}</button>` : ''}
-        <div class="cmp-status"><b>${voiceSupported() ? 'Dokun ve konuş' : 'Yaz ve ekle'}</b><span>“Her cuma 12’de babaannemi ara”</span></div>
+        <div class="cmp-status"><b>${voiceSupported() ? 'Dokun ve Konuş' : 'Yaz ve Ekle'}</b><span>“Her cuma 12’de babaannemi ara”</span></div>
         <button type="button" class="add-btn" disabled>Ekle${icon('up')}</button>
       </div>
     </div>`,
@@ -83,8 +83,8 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
     const chip = (pick, ic, label, cls = '') => `<button type="button" class="chip ${cls} ${st.picker === pick ? 'act' : ''}" data-pick="${pick}">${icon(ic)}${esc(label)}</button>`;
     const fl = (...keys) => (keys.some(changed) ? 'flash' : '');
     const chips = [chip('when', p.repeat !== 'none' ? 'repeat' : p.date ? 'cal' : 'inbox', whenLabel(p, t), fl('date', 'repeat')),
-      chip('time', 'clock', p.time ? (p.endTime ? `${p.time}–${p.endTime}` : p.time) : 'Saat ekle', `${p.time ? '' : 'off'} ${p.timeGuess && !st.locks.time ? 'guess' : ''} ${fl('time')}`)];
-    if (p.date) chips.push(chip('remind', 'bell', rem.length ? remindersLabel(rem, !p.time) : p.time ? 'Hatırlatma yok' : 'Hatırlatma ekle', `${rem.length ? '' : 'off'} ${fl('reminders')}`));
+      chip('time', 'clock', p.time ? (p.endTime ? `${p.time}–${p.endTime}` : p.time) : 'Saat Ekle', `${p.time ? '' : 'off'} ${p.timeGuess && !st.locks.time ? 'guess' : ''} ${fl('time')}`)];
+    if (p.date) chips.push(chip('remind', 'bell', rem.length ? remindersLabel(rem, !p.time) : p.time ? 'Hatırlatma Yok' : 'Hatırlatma Ekle', `${rem.length ? '' : 'off'} ${fl('reminders')}`));
     if (p.date && p.nag) chips.push(chip('remind', 'again', nagShort(p.nag), fl('nag')));
     if (p.surprise) chips.push(`<span class="chip ai">${icon('sparkle')}${'time' in st.over || 'date' in st.over ? '' : p.surprise.day ? 'Gün ve saat benden · ' : 'Saat benden · '}Nota da yazılır</span>`);
     if (st.ai) chips.push(`<span class="chip ai">${icon('sparkle')}AI</span>`);
@@ -101,7 +101,7 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
       html = `<div class="picker-row">${quickDays(p.repeat === 'none' ? p.date : '', t)}<button type="button" class="chip ${!p.date ? 'on' : ''}" data-date="">Tarihsiz</button></div>
         ${calendarHTML(p.repeat === 'none' ? p.date : '', st.month, t)}<div class="pk-sub">Tekrar</div>${repeatHTML(p)}`;
     } else if (name === 'time') {
-      html = `${wheelHTML(p.time)}<div class="picker-row center"><button type="button" class="chip" data-time-clear>Saati kaldır</button></div>`;
+      html = `${wheelHTML(p.time)}<div class="picker-row center"><button type="button" class="chip" data-time-clear>Saati Kaldır</button></div>`;
     } else if (name === 'remind') {
       html = reminderHTML(remOf(p), { allDay: !p.time, at: get().prefs.allDayTime }) + nagHTML(p.nag);
     } else if (name === 'icon') {
@@ -183,7 +183,7 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
         if (state === 'starting') setStatus('Hazırlanıyor…', 'İzin sorulursa İzin Ver’e dokun', 'live');
         else if (state === 'listening') setStatus('Dinliyorum…', 'Susunca kendiliğinden durur', 'live');
         else if (state === 'error') setStatus('Ses alınamadı', msg, 'err');
-        else setStatus(ta.value.trim() ? 'Hazır' : 'Dokun ve konuş', ta.value.trim() ? 'Kontrol et, Ekle’ye dokun' : '“Her cuma 12’de babaannemi ara”');
+        else setStatus(ta.value.trim() ? 'Hazır' : 'Dokun ve Konuş', ta.value.trim() ? 'Kontrol et, Ekle’ye dokun' : '“Her cuma 12’de babaannemi ara”');
       },
     });
     haptic();
@@ -199,7 +199,7 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
       const note = { id: uid(), text: (r.kind === 'note' && r.title) || value, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       await commit(s => { s.notes.unshift(note); });
       haptic('success'); sh.close();
-      toast('Not eklendi', { label: 'Geri al', run: () => commit(s => { s.notes = s.notes.filter(n => n.id !== note.id); }) });
+      toast('Not Eklendi', { label: 'Geri Al', run: () => commit(s => { s.notes = s.notes.filter(n => n.id !== note.id); }) });
       sync();
       return;
     }
@@ -220,7 +220,7 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
     sh.close();
     ctx.render();
     setTimeout(() => { ctx.enter = null; }, 700);
-    toast(`Eklendi · ${whenLabel(item, today())}${item.time ? ' ' + item.time : ''}${note ? ' · nota da yazıldı' : ''}`, { label: 'Geri al', run: () => commit(s => { s.items = s.items.filter(i => i.id !== item.id); if (note) s.notes = s.notes.filter(n => n.id !== note.id); }).then(() => sync()) });
+    toast(`Eklendi · ${whenLabel(item, today())}${item.time ? ' ' + item.time : ''}${note ? ' · nota da yazıldı' : ''}`, { label: 'Geri Al', run: () => commit(s => { s.items = s.items.filter(i => i.id !== item.id); if (note) s.notes = s.notes.filter(n => n.id !== note.id); }).then(() => sync()) });
     sync();
   }
 
@@ -256,21 +256,21 @@ export function openItem(id, origin) {
       ${row('date', 'cal', d.repeat === 'none' ? 'Tarih' : 'Başlangıç', d.date ? esc(longDate(d.date, t)) : 'Yapılacaklar')}
       ${open === 'date' ? `<div class="exp in"><div class="picker-row">${quickDays(d.date, t)}<button type="button" class="chip ${d.date ? '' : 'on'}" data-date="">Tarihsiz</button></div>${calendarHTML(d.date, month, t)}</div>` : ''}
       ${d.date ? row('time', 'clock', 'Saat', d.time || 'Yok') : ''}
-      ${open === 'time' ? `<div class="exp in">${wheelHTML(d.time)}<div class="picker-row center"><button type="button" class="chip" data-x="notime">Saati kaldır</button></div></div>` : ''}
+      ${open === 'time' ? `<div class="exp in">${wheelHTML(d.time)}<div class="picker-row center"><button type="button" class="chip" data-x="notime">Saati Kaldır</button></div></div>` : ''}
       ${d.time ? row('end', 'clock', 'Bitiş', d.endTime || 'Yok') : ''}
-      ${open === 'end' ? `<div class="exp in">${wheelHTML(d.endTime || d.time)}<div class="picker-row center"><button type="button" class="chip" data-x="noend">Bitişi kaldır</button></div></div>` : ''}
+      ${open === 'end' ? `<div class="exp in">${wheelHTML(d.endTime || d.time)}<div class="picker-row center"><button type="button" class="chip" data-x="noend">Bitişi Kaldır</button></div></div>` : ''}
     </div>
     ${d.date ? `<div class="group" style="margin-top:14px">${row('rep', 'repeat', 'Tekrar', d.repeat === 'none' ? 'Yok' : esc(repeatLabel(d)))}
       ${open === 'rep' ? `<div class="exp in">${repeatHTML(d)}</div>` : ''}</div>` : ''}
-    ${d.date ? `<div class="section-h">Telegram hatırlatması</div><div class="group pad">${reminderHTML(remSel(), { allDay: !d.time, at: prefs.allDayTime })}${nagHTML(d.nag)}</div>` : ''}
+    ${d.date ? `<div class="section-h">Telegram Hatırlatması</div><div class="group pad">${reminderHTML(remSel(), { allDay: !d.time, at: prefs.allDayTime })}${nagHTML(d.nag)}</div>` : ''}
     <div class="section-h">Not</div><div class="group"><textarea class="note-input" data-f="note" placeholder="Ayrıntı ekle" rows="3">${esc(d.note || '')}</textarea></div>
-    <div class="group"><button type="button" class="cell" data-x="done"><span class="cell-ic green">${icon(isDone ? 'undo' : 'check')}</span><span class="cell-label">${isDone ? 'Tamamlanmadı olarak işaretle' : 'Tamamlandı'}${occ ? `<small>Sadece ${esc(dayLabel(occ.date, t))}</small>` : ''}</span></button></div>
+    <div class="group"><button type="button" class="cell" data-x="done"><span class="cell-ic green">${icon(isDone ? 'undo' : 'check')}</span><span class="cell-label">${isDone ? 'Tamamlanmadı Olarak İşaretle' : 'Tamamlandı'}${occ ? `<small>Sadece ${esc(dayLabel(occ.date, t))}</small>` : ''}</span></button></div>
     ${occ ? `<div class="section-h">Sadece ${esc(dayLabel(occ.date, t))}</div><div class="group">
-      <button type="button" class="cell" data-x="skip"><span class="cell-ic gray">${icon('skip')}</span><span class="cell-label">Bu günü atla</span></button>
-      <button type="button" class="cell" data-x="tomorrow"><span class="cell-ic orange">${icon('move')}</span><span class="cell-label">Bu günü yarına taşı</span></button></div>` : ''}
-    <div class="group" style="margin-top:26px"><button type="button" class="cell danger" data-x="delete">Planı sil</button></div>
+      <button type="button" class="cell" data-x="skip"><span class="cell-ic gray">${icon('skip')}</span><span class="cell-label">Bu Günü Atla</span></button>
+      <button type="button" class="cell" data-x="tomorrow"><span class="cell-ic orange">${icon('move')}</span><span class="cell-label">Bu Günü Yarına Taşı</span></button></div>` : ''}
+    <div class="group" style="margin-top:26px"><button type="button" class="cell danger" data-x="delete">Planı Sil</button></div>
   </div>`;
-  const sh = sheet({ title: d.repeat !== 'none' ? 'Tekrarlayan plan' : 'Plan', right: 'Bitti', body: body(), onRight: () => save() });
+  const sh = sheet({ title: d.repeat !== 'none' ? 'Tekrarlayan Plan' : 'Plan', right: 'Bitti', body: body(), onRight: () => save() });
   const read = () => { for (const el of $$('[data-f]', sh.body)) d[el.dataset.f] = el.value; };
   const rerender = () => {
     read();
@@ -302,7 +302,7 @@ export function openItem(id, origin) {
     const write = snooze => commit(s => { const i = s.items.findIndex(x => x.id === id); if (i >= 0) s.items[i] = patchOccurrence(s.items[i], key, { snooze }); });
     await commit(s => { const i = s.items.findIndex(x => x.id === id); if (i >= 0) s.items[i] = patchOccurrence(item, key, { snooze: until ? makeSnooze(o, until, now) : null }); });
     haptic('success'); sh.close(); sync(true);
-    toast(until ? `Ertelendi · ${whenAt(until, tz(), today())}${link() ? '' : ' · Telegram bağlı değil'}` : 'Erteleme kaldırıldı', { label: 'Geri al', run: () => write(prev).then(() => sync(true)) });
+    toast(until ? `Ertelendi · ${whenAt(until, tz(), today())}${link() ? '' : ' · Telegram bağlı değil'}` : 'Erteleme kaldırıldı', { label: 'Geri Al', run: () => write(prev).then(() => sync(true)) });
   }
   sh.body.addEventListener('input', e => {
     if (e.target.dataset.szv !== undefined) { typed = e.target.value; previewSnooze(); }
@@ -359,8 +359,8 @@ export function openItem(id, origin) {
     }
     if (x === 'delete') {
       let choice;
-      if (d.repeat !== 'none' && origin) choice = await actions('Tekrarlayan plan', [{ label: 'Sadece bu günü sil', value: 'one' }, { label: 'Tüm seriyi sil', value: 'all', danger: true }]);
-      else choice = (await confirmDanger('Bu plan silinsin mi?', 'Planı sil')) ? 'all' : null;
+      if (d.repeat !== 'none' && origin) choice = await actions('Tekrarlayan Plan', [{ label: 'Sadece Bu Günü Sil', value: 'one' }, { label: 'Tüm Seriyi Sil', value: 'all', danger: true }]);
+      else choice = (await confirmDanger('Bu plan silinsin mi?', 'Planı Sil')) ? 'all' : null;
       if (!choice) return;
       const before = structuredClone(base);
       await commit(s => {
@@ -368,7 +368,7 @@ export function openItem(id, origin) {
         else s.items = s.items.filter(z => z.id !== id);
       });
       haptic(); sh.close();
-      toast(choice === 'one' ? 'Bu gün silindi' : 'Plan silindi', { label: 'Geri al', run: () => commit(s => { s.items = s.items.filter(z => z.id !== id).concat(before); }).then(() => sync()) });
+      toast(choice === 'one' ? 'Bu gün silindi' : 'Plan silindi', { label: 'Geri Al', run: () => commit(s => { s.items = s.items.filter(z => z.id !== id).concat(before); }).then(() => sync()) });
       sync();
     }
   });
@@ -399,8 +399,8 @@ export function openNote(id) {
   const sh = sheet({
     title: 'Not', right: 'Bitti',
     body: `<div class="form"><div class="group" style="margin-top:8px"><textarea class="note-input" style="min-height:38vh" aria-label="Not">${esc(note.text)}</textarea></div>
-      <div class="group" style="margin-top:20px"><button type="button" class="cell" data-x="plan"><span class="cell-ic">${icon('plan')}</span><span class="cell-label">Plana çevir</span>${icon('chevR', 'chev')}</button></div>
-      <div class="group" style="margin-top:20px"><button type="button" class="cell danger" data-x="del">Notu sil</button></div>
+      <div class="group" style="margin-top:20px"><button type="button" class="cell" data-x="plan"><span class="cell-ic">${icon('plan')}</span><span class="cell-label">Plana Çevir</span>${icon('chevR', 'chev')}</button></div>
+      <div class="group" style="margin-top:20px"><button type="button" class="cell danger" data-x="del">Notu Sil</button></div>
       <p class="section-f">${new Date(note.createdAt).toLocaleString('tr-TR', { dateStyle: 'long', timeStyle: 'short' })}</p></div>`,
     onRight: async api => {
       const value = $('textarea', api.body).value.trim();
@@ -414,7 +414,7 @@ export function openNote(id) {
     if (x === 'del') {
       await commit(s => { s.notes = s.notes.filter(n => n.id !== id); });
       haptic(); sh.close();
-      toast('Not silindi', { label: 'Geri al', run: () => commit(s => { s.notes.unshift(note); }) });
+      toast('Not silindi', { label: 'Geri Al', run: () => commit(s => { s.notes.unshift(note); }) });
     }
     if (x === 'plan') {
       const value = $('textarea', sh.body).value.trim();

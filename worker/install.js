@@ -34,13 +34,13 @@ ${images}
 <body>
 <main>
 <img src="/icons/apple-touch-icon.png" width="72" height="72" alt="">
-<h1>Gün Payı’yı ana ekrana ekle</h1>
+<h1>Gün Payı’yı Ana Ekrana Ekle</h1>
 <p>Verilerin kopyalandı. Bitene kadar başka bir şey kopyalama.</p>
 <ol>
 <li><span>Safari’de <b>Paylaş</b> düğmesine dokun (kare içinde yukarı ok).</span></li>
 <li><span><b>Ana Ekrana Ekle</b>, sonra <b>Ekle</b>.</span></li>
-<li><span>Yeni simgeyi aç, <b>Eski simgeden taşı</b>’ya dokun.</span></li>
-<li><span>Planların gelince eski simgeyi sil. Açınca <b>Bu, eski simge</b> yazan eskisidir.</span></li>
+<li><span>Yeni simgeyi aç, <b>Eski Simgeden Taşı</b>’ya dokun.</span></li>
+<li><span>Planların gelince eski simgeyi sil. Açınca <b>Bu, Eski Simge</b> yazan eskisidir.</span></li>
 </ol>
 </main>
 </body>

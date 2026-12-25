@@ -1,8 +1,11 @@
 // Cloudflare Workers AI: ses → metin (Whisper) ve kuralların anlamadığı cümleler için yedek çözümleme.
 import { clockAt, weekday, DAY_NAMES, isDate, isTime, fromMin, MAX_MINUTES } from '../web/js/core.js';
 import { parse } from '../web/js/parse.js';
+import { fold, sameWords } from './steps.js';
 
 const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+// Kısa karar için küçük ve ucuz model: bir soru yaklaşık 6 birim, günlük ücretsiz sınır 10.000 birim.
+const NEXT_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const VOICE_MODEL = '@cf/openai/whisper-large-v3-turbo';
 
 function toBase64(buffer) {
@@ -76,4 +79,57 @@ export async function aiParse(env, text, { now = Date.now(), tz = 'Europe/Istanb
   } catch {
     return null;
   }
+}
+
+// --- Akıllı Takip: listede olmayan bir işin devamı var mı? ---
+const NEXT_SCHEMA = {
+  type: 'object',
+  properties: { devam: { type: 'boolean' }, is: { type: 'string' }, soru: { type: 'string' }, dakika: { type: 'integer' }, emin: { type: 'integer' } },
+  required: ['devam', 'is', 'soru', 'dakika', 'emin'],
+};
+const NEXT_SYSTEM = [
+  'Sen Türkçe bir hatırlatma asistanısın. Kullanıcı az önce bir işi bitirdi. Bu işin yarım kalan, unutulursa gerçekten sorun çıkaran tek bir sonraki adımı var mı?',
+  'Yalnız işin kendisi bitmemiş bir süreç başlattıysa devamı vardır: makine çalışıyor, bir şey pişiyor, kuruyor, bekliyor, birine teslim edildi ve geri alınacak, bir sonuç bekleniyor.',
+  'İşin kendisi biten bir şeyse devamı yoktur. Temizlik, kontrol, not alma, paylaşma, dinlenme, sağlık öğüdü gibi iyi olur denilen şeyleri ASLA yazma. İşlerin çoğunda cevap devam: false olmalı.',
+  'Alanlar:',
+  'devam: true ya da false.',
+  'is: sonraki adım, emir kipinde, en çok 6 kelime. Kullanıcının yapacağı bir iş olmalı.',
+  'soru: o adımın yapılıp yapılmadığını soran kısa soru, "sen" diliyle, geçmiş zamanlı.',
+  'dakika: iş bittikten kaç dakika sonra sorulmalı. Gerçekçi ol: makine 90-150, fırın 40, tamir ve terzi 2880, tahlil 1440.',
+  'emin: 1-5. Sonraki adım kesinse 5, akla yatkınsa 3.',
+  'Örnekler:',
+  'Çamaşırları makineden al → {"devam":true,"is":"Çamaşırları as","soru":"Çamaşırları astın mı?","dakika":30,"emin":5}',
+  'Keki fırına koy → {"devam":true,"is":"Keki fırından çıkar","soru":"Keki fırından çıkardın mı?","dakika":40,"emin":5}',
+  'Montu kuru temizlemeye ver → {"devam":true,"is":"Montu kuru temizlemeden al","soru":"Montu kuru temizlemeden aldın mı?","dakika":4320,"emin":5}',
+  'Kan tahlili ver → {"devam":true,"is":"Tahlil sonuçlarına bak","soru":"Tahlil sonuçların çıktı mı?","dakika":1440,"emin":5}',
+  'Kediye mama ver → {"devam":false,"is":"","soru":"","dakika":0,"emin":5}',
+  'Babaannemi ara → {"devam":false,"is":"","soru":"","dakika":0,"emin":5}',
+  'Mutfağı temizle → {"devam":false,"is":"","soru":"","dakika":0,"emin":5}',
+  'Toplantıya katıl → {"devam":false,"is":"","soru":"","dakika":0,"emin":5}',
+].join('\n');
+// → { title, ask, after } devamı var, false: yok, null: yanıt alınamadı (sonra yeniden sorulabilir)
+export async function aiNext(env, title) {
+  if (!env.AI) return null;
+  try {
+    const res = await env.AI.run(env.AI_NEXT_MODEL || NEXT_MODEL, {
+      messages: [{ role: 'system', content: NEXT_SYSTEM }, { role: 'user', content: String(title).slice(0, 200) }],
+      response_format: { type: 'json_schema', json_schema: NEXT_SCHEMA },
+      chat_template_kwargs: { enable_thinking: false }, max_tokens: 300, temperature: 0,
+    });
+    let r = res?.response ?? res?.choices?.[0]?.message?.content ?? res;
+    if (typeof r === 'string') r = JSON.parse(r.slice(r.indexOf('{'), r.lastIndexOf('}') + 1));
+    if (typeof r?.devam !== 'boolean') return null;
+    return readNext(title, r);
+  } catch (e) {
+    console.log('devam', e?.message);
+    return null;
+  }
+}
+// AI'ın önerisi soruya dönüşmeden önce biçimi ve anlamı denetlenir.
+export function readNext(title, r) {
+  const line = (v, max) => { const t = String(v || '').normalize('NFC').replace(/\s+/g, ' ').trim(); return t && t.length <= max ? t[0].toLocaleUpperCase('tr') + t.slice(1) : ''; };
+  const is = line(r.is, 70).replace(/[.!]+$/, ''), soru = line(r.soru, 90), dk = Math.round(Number(r.dakika));
+  if (!r.devam || !(r.emin >= 3) || !is || !/ m[ıiuü](?:sın|sin|yım|yim|ydı|ydi)?\?$/u.test(soru) || !(dk >= 5)) return false;
+  if (sameWords(fold(is), fold(title))) return false; // aynı işi yeniden önermek
+  return { title: is, ask: soru, after: Math.min(dk, 20160) };
 }

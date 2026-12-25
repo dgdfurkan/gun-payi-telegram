@@ -61,28 +61,28 @@ function paint() {
   // Safari bu şemayı yalnız https için tanır (x-safari-http yoktur)
   const href = `x-safari-https://${path}`;
   if (api.moving()) {
-    el.innerHTML = `<h1>Bu, eski simge</h1>
+    el.innerHTML = `<h1>Bu, Eski Simge</h1>
       <p>Verilerin kopyalandı. Bitene kadar <b>başka bir şey kopyalama</b>.</p>
       <ol class="move-steps">
-        <li><b>Safari’de aç</b><a class="big-btn" href="${esc(href)}" rel="noopener">${icon('share')}Safari’de aç</a>
+        <li><b>Safari’de Aç</b><a class="big-btn" href="${esc(href)}" rel="noopener">${icon('share')}Safari’de Aç</a>
           <small>Açılmazsa Safari’ye yaz: ${esc(path)}</small></li>
         <li><b>Paylaş → Ana Ekrana Ekle → Ekle</b></li>
-        <li><b>Yeni simgeyi aç → “Eski simgeden taşı”</b><small>iPhone sorarsa “Yapıştır”a dokun.</small></li>
-        <li><b>Planların gelince eski simgeyi sil</b><small>Açınca bu ekranı gösteren eskisidir. Basılı tut → Yer İşaretini Sil. “Verilerini de siler” uyarısı eskisi içindir.</small></li>
+        <li><b>Yeni Simgeyi Aç → “Eski Simgeden Taşı”</b><small>iPhone sorarsa “Yapıştır”a dokun.</small></li>
+        <li><b>Planların Gelince Eski Simgeyi Sil</b><small>Açınca bu ekranı gösteren eskisidir. Basılı tut → Yer İşaretini Sil. “Verilerini de siler” uyarısı eskisi içindir.</small></li>
       </ol>
       <div class="grow"></div>
-      <button type="button" class="big-btn soft" data-mv="copy">${icon('copy')}Yeniden kopyala</button>
-      <button type="button" class="link" data-mv="cancel">Vazgeç, bu simgeyle devam et</button>`;
+      <button type="button" class="big-btn soft" data-mv="copy">${icon('copy')}Yeniden Kopyala</button>
+      <button type="button" class="link" data-mv="cancel">Vazgeç, Bu Simgeyle Devam Et</button>`;
     return;
   }
-  el.innerHTML = `<h1>Açılış ekranını yenile</h1>
+  el.innerHTML = `<h1>Açılış Ekranını Yenile</h1>
     <p>Siyah zemindeki logo, uygulamayı ana ekrana ilk eklediğinde iPhone’un kopyaladığı eski görsel. Yalnız yeniden ekleyince değişir.</p>
-    <div class="feat">${icon('check')}<div><b>Hiçbir şey kaybolmaz</b><span>Planlar, notlar, fotoğraf, ayarlar ve Telegram taşınır.</span></div></div>
-    <div class="feat">${icon('widget')}<div><b>Kısayolun aynen çalışır</b><span>Bağlantı kodu değişmez.</span></div></div>
+    <div class="feat">${icon('check')}<div><b>Hiçbir Şey Kaybolmaz</b><span>Planlar, notlar, fotoğraf, ayarlar ve Telegram taşınır.</span></div></div>
+    <div class="feat">${icon('widget')}<div><b>Kısayolun Aynen Çalışır</b><span>Bağlantı kodu değişmez.</span></div></div>
     ${state === 'error' ? '<p class="hint err">Son değişiklikler alınamadı. İnternete bağlanıp yeniden dene.</p>' : ''}
     <div class="grow"></div>
-    <button type="button" class="big-btn" data-mv="${state === 'error' ? 'retry' : 'start'}" ${state === 'sync' ? 'disabled' : ''}>${state === 'sync' ? 'Hazırlanıyor…' : state === 'error' ? 'Yeniden dene' : `${icon('copy')}Verilerimi kopyala, başla`}</button>
-    <button type="button" class="link" data-mv="close">Şimdi değil</button>`;
+    <button type="button" class="big-btn" data-mv="${state === 'error' ? 'retry' : 'start'}" ${state === 'sync' ? 'disabled' : ''}>${state === 'sync' ? 'Hazırlanıyor…' : state === 'error' ? 'Yeniden Dene' : `${icon('copy')}Verilerimi Kopyala, Başla`}</button>
+    <button type="button" class="link" data-mv="close">Şimdi Değil</button>`;
 }
 
 function close() { el?.remove(); el = null; }
@@ -114,7 +114,7 @@ export function openMove() {
   el = document.createElement('div');
   el.className = 'welcome move';
   el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', 'Açılış ekranını yenile');
+  el.setAttribute('aria-label', 'Açılış Ekranını Yenile');
   el.addEventListener('click', async e => {
     const act = e.target.closest('[data-mv]')?.dataset.mv;
     if (!act) return;
@@ -123,7 +123,7 @@ export function openMove() {
     if (act === 'start') start();
     if (act === 'copy') toast((await copyText(moveText())) ? 'Yeniden kopyalandı' : 'Kopyalanamadı');
     if (act === 'cancel') {
-      if (!(await confirmDanger('Yeni simgeye yapıştırdıysan vazgeçme: iki simge planlarını birbirinin üstüne yazar.', 'Bu simgeyle devam et'))) return;
+      if (!(await confirmDanger('Yeni simgeye yapıştırdıysan vazgeçme: iki simge planlarını birbirinin üstüne yazar.', 'Bu Simgeyle Devam Et'))) return;
       api.setMoving(false);
       close();
       api.sync(true);

@@ -1,6 +1,6 @@
 # İstekler ve kapsam
 
-Güncellik: **25 Aralık 2026**. Son istek, eski briefteki çelişen tercihin önüne geçer. Eski istek ve kararların kaydı `docs/history/` altındadır.
+Güncellik: **26 Aralık 2026**. Son istek, eski briefteki çelişen tercihin önüne geçer. Eski istek ve kararların kaydı `docs/history/` altındadır.
 
 ## Çekirdek
 
@@ -29,9 +29,24 @@ Güncellik: **25 Aralık 2026**. Son istek, eski briefteki çelişen tercihin ö
 | İstek | Karşılık |
 | --- | --- |
 | Saat telefona gelen PWA bildirimini almıyor | Hatırlatmalar Telegram botundan gelir. |
-| Token/ID ile uğraşmadan bağlansın (JetBarcode gibi) | Varsayılan bot; "Telegram'a bağlan" → Başlat. |
+| Token/ID ile uğraşmadan bağlansın (JetBarcode gibi) | Varsayılan bot; "Telegram'a Bağlan" → Başlat. |
 | Widget, şarj yemeden | iOS Kısayollar widget'ı → `/api/quick`. Uygulama açılmaz. |
 | Telegram'dan ekleme | Yazı ve sesli mesaj; komutlar; hatırlatmada Tamamlandı/Ertele. |
+
+## Öğrenen sistem, ayet düzeni, başlık yazımı (26 Aralık)
+
+| İstek | Karşılık |
+| --- | --- |
+| Öğrenen, anlayan, tamamen ücretsiz bir sistem; ben eklemeden anlasın | Akıllı Takip: bilinen ev işi adımları, kullanıcının kendi sırası ve düzenli günleri; bilinmeyen işte Workers AI (ücretsiz pay, günde en çok 60 soru). |
+| Çamaşırı makineden aldıktan yarım saat sonra "astın mı?", Evet/Hayır | Telegram'da düğmeli soru; yazarak da yanıtlanır. Hayır'da ne zaman tekrar sorulacağı seçilir ve süre öğrenilir. |
+| Evet dersem kuruyunca "topla, katla, dolaba diz"; cuma akşamı değil cumartesi sabahı | Bir gün sonrasına plan kendiliğinden eklenir; akşam, gece, iş ve uyku saatine denk gelirse ertesi sabaha kalır. "Ekleme" düğmesiyle kalkar. |
+| Şu gün şu saatte çamaşır yıkadığımı öğren | İki ayrı haftada aynı gün yapılan iş önceden sorulur; istenirse düzenli plana çevrilir. |
+| Bazı günler farklı saatlerde çalışıyorum | Her çalışma gününün kendi başlama ve çıkış saati; aynı saatler tek seferde başka günlere de yazılır. |
+| Arapçası okunabilir olsun (Bismillahirrahmanirrahim gibi) | Türkçe okunuş varsayılan; Arap harfleri ayrı anahtar, kapalı. |
+| Ayetler 1, 2, 3 diye numaralı | Her ayet kendi numarasıyla. |
+| Ayet ayet mi, önce hepsi okunuş sonra Türkçe mi: ayarlanabilsin | Ayet Ayarları: Ayet Ayet / Bölüm Bölüm, canlı önizlemeyle. |
+| Beğendiğim sureyi seçeyim, ayetler sırayla gelsin | En çok 10 sure, vakit başına 1/3/5/10 ayet, kaldığı yerden sürer. |
+| Başlıklar C2 Türkçesiyle: "Yatsı Vakti Girdi", "Kevser Suresi" | Bütün başlık, satır adı ve düğmeler başlık yazımında; test denetler. |
 
 ## Yalnız hatırlatıcı ve namaz vakitleri (25 Aralık)
 
@@ -40,12 +55,12 @@ Aşağıdaki bölümlerde geçen fatura istekleri artık Cep Payı'nda; Gün Pay
 | İstek | Karşılık |
 | --- | --- |
 | Faturalar Gün Payı'ndan tamamen kalksın, aktif faturalarım kendiliğinden silinsin | Ekran, türler, fotoğraf ve hatırlatmalar kalktı; kayıtlar telefonda ilk açılışta, sunucuda ilk çalışmada silinir. Gizli kopya 30 gün telefonda durur. |
-| Namaz vakti hatırlatması, başta kapalı, isteyen açsın | Ayarlar → Namaz vakitleri, varsayılan kapalı. |
+| Namaz vakti hatırlatması, başta kapalı, isteyen açsın | Ayarlar → Namaz Vakitleri, varsayılan kapalı. |
 | İl ve ilçe açılır listeyle seçilsin | 81 il, 973 ilçe, iPhone'un kendi listesi. |
 | Girince mi, 5 dk önce mi; süreler seçilebilsin | Vakit başına girince, 5–60 dk önce ve özel süre; birden fazla seçilir. |
 | Her vaktin kendi ikonu | Altı ayrı simge ve renk; Telegram mesajında emojisi. |
 | Günlük, haftalık, aylık tabloda görünmesin, ayrı ve göz yormayan yer | Kendi sayfası; plan listelerine ve özete girmez. |
-| İstersem yanında ayet: API'den, besmeleyle, doğru Arapça, Türkçesi satır satır | Vakit başına "Ayet de gelsin" tiki, varsayılan kapalı. |
+| İstersem yanında ayet: API'den, besmeleyle, doğru Arapça, Türkçesi satır satır | Vakit başına "Ayet de Gelsin" tiki, varsayılan kapalı. |
 
 ## Hatırlatma ve faturalar (22 Kasım)
 
@@ -56,7 +71,7 @@ Aşağıdaki bölümlerde geçen fatura istekleri artık Cep Payı'nda; Gün Pay
 | Sınırlar kalksın (1 ay, 1 hafta, 28 gün önce) | Her sayı ve birim yazılabilir; saatsiz planda da çalışır. |
 | Faturalar: 10-15 arası her gün, ödeyince sus, sonraki ay yine, 15'inden 3 gün sonra bir daha | Faturalar ekranı, "Ödedim", bitişten sonra ek hatırlatma. |
 | Çift açılış ekranı olmasın | Uygulamanın yükleme animasyonu kaldırıldı. |
-| Siyah ekranda logo olmasın | Ayarlar → Açılış ekranını yenile; veriler taşınır. |
+| Siyah ekranda logo olmasın | Ayarlar → Açılış Ekranını Yenile; veriler taşınır. |
 | Artı eksi birer birer, basılı tutunca hızlı; dk, saat, gün | Bütün artı eksi alanlarında. |
 
 ## Sürpriz zaman, ünlem, abonelikler (26 Kasım)

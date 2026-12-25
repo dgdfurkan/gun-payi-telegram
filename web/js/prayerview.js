@@ -8,6 +8,7 @@ import { sheet, toast, haptic, esc, $ } from './ui.js';
 import { handleCustom } from './pickers.js';
 import { VAKITS, vakitOf, PRAYER_TZ, PRAYER_REMS, PRAYER_REM_MAX, PRAYER_REM_COUNT, cleanPrayer, cleanPrayerRems, prayerRemLabel, prayerRemsLabel, minutesLabel, dayVakits, nowVakit, daysAhead, dayAt } from './core.js';
 import { PLACES, findPlace } from './places.js';
+import { openVerse, verseSummary, verseLook } from './verseview.js';
 
 // Son alınan vakitler telefonda durur: sayfa çevrimdışı da dolu açılır.
 const CACHE = 'gp-vakit';
@@ -59,7 +60,7 @@ function nowHTML() {
   if (!pl) return '';
   const days = cached(pl.id)?.days;
   if (!days) {
-    return err ? `<div class="vk-now off"><p>${esc(err)}</p><button type="button" class="chip" data-vk="retry">${icon('again')}Yeniden dene</button></div>`
+    return err ? `<div class="vk-now off"><p>${esc(err)}</p><button type="button" class="chip" data-vk="retry">${icon('again')}Yeniden Dene</button></div>`
       : '<div class="vk-now off"><p>Vakitler alınıyor…</p></div>';
   }
   const today = dayAt(now, PRAYER_TZ), { current, next } = nowVakit(days, now);
@@ -71,7 +72,8 @@ function nowHTML() {
     <div class="vk-strip">${dayVakits(days, today).map(x => `<div class="${x.key === current?.key && current.day === today ? 'on' : x.at <= now ? 'past' : ''}" style="--c:${x.color}">${icon(x.glyph)}<small>${x.name}</small><b>${x.time}</b></div>`).join('')}</div>
   </div>`;
 }
-const subText = (v, set) => (set.on ? `${prayerRemsLabel(set.rem, v.key)}${set.ayet ? ' · ayetle' : ''}` : 'Kapalı');
+const subText = (v, set) => (set.on ? `${prayerRemsLabel(set.rem, v.key)}${set.ayet ? ' · Ayetle' : ''}` : 'Kapalı');
+const ayetText = () => `${verseSummary()} · ${verseLook()}`;
 const timeOf = key => { const pl = place(); return (pl && dayVakits(cached(pl.id)?.days, dayAt(Date.now(), PRAYER_TZ)).find(v => v.key === key)?.time) || ''; };
 
 function chipsHTML(v, set) {
@@ -93,19 +95,19 @@ function rowHTML(v) {
         <input type="number" inputmode="numeric" min="1" max="${PRAYER_REM_MAX}" value="20" data-rcv aria-label="Kaç dakika önce">
         <button type="button" class="rc-b" data-rc="+" aria-label="Artır">${icon('plus')}</button>
         <span class="rc-l">dk önce</span><button type="button" class="rc-add" data-rc="add">Ekle</button></div>
-      <label class="vk-ayet"><span class="cell-ic">${icon('book')}</span><span class="cell-label">Ayet de gelsin<small>Besmele, Arapçası ve Türkçe meali</small></span>
+      <label class="vk-ayet"><span class="cell-ic">${icon('book')}</span><span class="cell-label">Ayet de Gelsin<small data-look>${esc(ayetText())}</small></span>
         <span class="switch"><input type="checkbox" data-vk="ayet" ${set.ayet ? 'checked' : ''}><span></span></span></label>
-      <div class="vk-acts"><button type="button" class="chip" data-vk="all">${icon('copy')}Hepsine uygula</button>${api.link() ? `<button type="button" class="chip" data-vk="test">${icon('tg')}Şimdi dene</button>` : ''}</div>
+      <div class="vk-acts"><button type="button" class="chip" data-vk="all">${icon('copy')}Hepsine Uygula</button>${api.link() ? `<button type="button" class="chip" data-vk="test">${icon('tg')}Şimdi Dene</button>` : ''}</div>
     </div>` : ''}
   </div>`;
 }
 function pickHTML(kind, ic, label, value, options, disabled = false) {
   return `<label class="cell vk-pick ${disabled ? 'dis' : ''}"><span class="cell-ic">${icon(ic)}</span><span class="cell-label">${label}</span><span class="cell-value ${value ? '' : 'ask'}">${esc(value || 'Seç')}</span>${icon('chevD', 'chev')}
-    <select data-vk="${kind}" aria-label="${label}" ${disabled ? 'disabled' : ''}><option value="" ${value ? '' : 'selected'} disabled>${label} seç</option>${options.map(o => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+    <select data-vk="${kind}" aria-label="${label}" ${disabled ? 'disabled' : ''}><option value="" ${value ? '' : 'selected'} disabled>${label} Seç</option>${options.map(o => `<option ${o === value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
 }
 function bodyHTML() {
   const p = prayer(), pl = place(), changing = il && il !== p.il;
-  const top = `<div class="group"><label class="cell"><span class="cell-ic">${icon('mosque')}</span><span class="cell-label">Vakitleri hatırlat<small>Telegram’dan, istediğin vakitlerde</small></span><span class="switch"><input type="checkbox" data-vk="main" ${p.on ? 'checked' : ''}><span></span></span></label></div>`;
+  const top = `<div class="group"><label class="cell"><span class="cell-ic">${icon('mosque')}</span><span class="cell-label">Vakitleri Hatırlat<small>Telegram’dan, istediğin vakitlerde</small></span><span class="switch"><input type="checkbox" data-vk="main" ${p.on ? 'checked' : ''}><span></span></span></label></div>`;
   if (!p.on) {
     return `<div class="form">${top}<div class="vk-intro"><div>${VAKITS.map(v => `<span class="tile" style="--c:${v.color}">${icon(v.glyph)}</span>`).join('')}</div>
       <p>Açınca ilini ve ilçeni seçersin. Her vakit için girince mi, kaç dakika önce mi hatırlatacağını ve yanında ayet gelip gelmeyeceğini sen belirlersin.</p></div></div>`;
@@ -114,12 +116,13 @@ function bodyHTML() {
   const where = `<div class="group">${pickHTML('il', 'pin', 'İl', il || p.il, PLACES.map(x => x.il))}${pickHTML('ilce', 'home', 'İlçe', changing ? '' : p.ilce, ilceler, !ilceler.length)}</div>`;
   if (!pl || changing) return `<div class="form">${top}${where}<p class="section-f vk-f">${ilceler.length ? 'Şimdi ilçeni seç.' : 'Vakitler ilçeye göre değişir. Önce ilini seç.'}</p></div>`;
   return `<div class="form">${top}
-    ${api.link() ? '' : `<button type="button" class="cell vk-tg" data-vk="tg"><span class="cell-ic tg">${icon('tg')}</span><span class="cell-label">Önce Telegram’a bağlan<small>Hatırlatmalar oradan gelir</small></span>${icon('chevR', 'chev')}</button>`}
+    ${api.link() ? '' : `<button type="button" class="cell vk-tg" data-vk="tg"><span class="cell-ic tg">${icon('tg')}</span><span class="cell-label">Önce Telegram’a Bağlan<small>Hatırlatmalar oradan gelir</small></span>${icon('chevR', 'chev')}</button>`}
     <div id="vk-now">${nowHTML()}</div>
     <div class="section-h">Hatırlatmalar</div>
     <div class="group" id="vk-rows">${VAKITS.map(rowHTML).join('')}</div>
-    <p class="section-f">Süreyi ve ayeti değiştirmek için vakte dokun. Bir vakitte birden fazla hatırlatma varsa ayet sonuncusuyla gelir.</p>
-    <div class="section-h">Bulunduğun yer</div>${where}
+    <p class="section-f">Süre ve ayet seçmek için vakte dokun. Bir vakitte birden fazla hatırlatma varsa ayet sonuncusuyla gelir.</p>
+    <div class="group"><button type="button" class="cell" data-vk="verse"><span class="cell-ic">${icon('book')}</span><span class="cell-label">Ayet Ayarları<small data-look>${esc(ayetText())}</small></span>${icon('chevR', 'chev')}</button></div>
+    <div class="section-h">Bulunduğun Yer</div>${where}
     <p class="section-f">Vakitler Diyanet’ten alınır.${pl.own ? '' : ` Diyanet ${esc(pl.label)} için ayrı vakit vermiyor, ${esc(pl.il)} vakti geçerli.`}</p></div>`;
 }
 
@@ -190,7 +193,7 @@ async function onClick(e) {
       haptic('success');
       await save(p => { for (const v of VAKITS) Object.assign(p.vakits[v.key], { rem: [...set.rem], ayet: set.ayet }); });
       paint();
-      return toast('Süre ve ayet seçimi bütün vakitlere uygulandı', { label: 'Geri al', run: async () => { await save(p => { p.vakits = before; }); paint(); } });
+      return toast('Süre ve ayet seçimi bütün vakitlere uygulandı', { label: 'Geri Al', run: async () => { await save(p => { p.vakits = before; }); paint(); } });
     }
     case 'test': {
       haptic();
@@ -204,6 +207,7 @@ async function onClick(e) {
       return;
     }
     case 'retry': haptic(); return loadTimes(true);
+    case 'verse': haptic(); return openVerse(() => { for (const el of sh.body.querySelectorAll('[data-look]')) el.textContent = ayetText(); });
     case 'tg': haptic(); sh.close(); return ctx.go('settings');
   }
 }
@@ -235,7 +239,7 @@ async function onChange(e) {
 export function openPrayer() {
   il = ''; opened = ''; err = ''; shown = '';
   sh = sheet({
-    title: 'Namaz vakitleri', left: 'Kapat', body: '',
+    title: 'Namaz Vakitleri', left: 'Kapat', body: '',
     onMount: s => { s.body.addEventListener('click', onClick); s.body.addEventListener('change', onChange); },
     onClose: () => { clearInterval(timer); document.removeEventListener('visibilitychange', onShow); api.flush(); },
   });

@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import worker, { ReminderHub } from '../worker/index.js';
 import { webhookSecret } from '../worker/hub.js';
 import { nextLine } from '../worker/telegram.js';
-import { BESMELE, VERSES, readVerse, sureName } from '../worker/ayet.js';
+import { BESMELE, BESMELE_OKU, VERSES, readVerse, okunus, verseTitle, verseBlock, packMessages } from '../worker/ayet.js';
 import { readEzan, readDiyanet, cleanDays, fetchDays } from '../worker/vakit.js';
-import { MONTHS, dayAdd, cleanPrefs, clockAt, fromMin, zonedMs, dayAt, hmAt, cleanItem, patchOccurrence, makeSnooze } from '../web/js/core.js';
+import { MONTHS, dayAdd, cleanPrefs, clockAt, fromMin, zonedMs, dayAt, hmAt, cleanItem, patchOccurrence, makeSnooze, sureOf } from '../web/js/core.js';
 import { applyEvent } from '../web/js/store.js';
 import { existsSync } from 'node:fs';
+import { taskKey, reported, yesNo, sameWords, fold } from '../worker/steps.js';
+import { newBrain, habitsOf, atClock, busyTimes } from '../worker/brain.js';
+import { readNext } from '../worker/ai.js';
 
 class Storage {
   constructor() { this.m = new Map(); this.alarm = null; }
@@ -80,9 +83,11 @@ function outside(t, u) {
   if (url.host === 'namazvakitleri.diyanet.gov.tr') return new Response(days.map(d => `<tr>\n <td>${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]} ${d.slice(0, 4)} Cuma</td>\n <td>16 Recep 1448</td>\n ${VAKIT.map(x => `<td>${x}</td>`).join('\n ')}\n</tr>`).join('\n'));
   if (url.host === 'api.alquran.cloud') {
     const sure = +url.pathname.split('/')[3], from = +url.searchParams.get('offset') + 1, n = +url.searchParams.get('limit');
-    const ayahs = f => Array.from({ length: n }, (_, i) => ({ numberInSurah: from + i, text: f(from + i) }));
+    const total = sureOf(sure).ayet;
+    const ayahs = f => Array.from({ length: Math.min(n, total - from + 1) }, (_, i) => ({ numberInSurah: from + i, text: f(from + i) }));
     return Response.json({ code: 200, data: [
       { number: sure, numberOfAyahs: 300, edition: { identifier: 'quran-simple' }, ayahs: ayahs(a => (a === 1 && sure !== 1 ? BESMELE + ' ' : '') + `آية ${sure}:${a}`) },
+      { number: sure, numberOfAyahs: 300, edition: { identifier: 'tr.transliteration' }, ayahs: ayahs(a => `ḳul-lehû ${'bcç'[a % 3]}a. Sûre`) },
       { number: sure, numberOfAyahs: 300, edition: { identifier: 'tr.diyanet' }, ayahs: ayahs(a => `Meal ${sure}:${a} <b>`) },
     ] });
   }
@@ -124,7 +129,7 @@ test('webhook gizli anahtarı yanlışsa reddedilir', async () => {
 test('bağlı olmayan sohbet yönlendirilir', async () => {
   const t = setup();
   await t.hook(message('merhaba'));
-  assert.ok(t.calls.some(c => c.method === 'sendMessage' && /Telegram'a bağlan/.test(c.body.text)));
+  assert.ok(t.calls.some(c => c.method === 'sendMessage' && /Telegram'a Bağlan/.test(c.body.text)));
 });
 
 const press = async (t, data, mid) => t.hook({ update_id: updateId++, callback_query: { id: 'cb' + updateId, from: { id: 42 }, data, message: { message_id: mid ?? t.calls.filter(c => c.method === 'sendMessage').at(-1)?.id ?? 7, chat: { id: 42, type: 'private' } } } });
@@ -170,8 +175,8 @@ test('taslak düğmelerle ve yazarak düzeltilir', async () => {
   assert.match(lastSent(t).body.text, /1, 10 dk önce/);
   await press(t, btn(lastSent(t), 'Geri'));
   await press(t, btn(lastSent(t), 'Tekrar'));
-  await press(t, btn(lastSent(t), 'Hafta içi'));
-  assert.match(lastSent(t).body.text, /Hafta içi her gün/);
+  await press(t, btn(lastSent(t), 'Hafta İçi'));
+  assert.match(lastSent(t).body.text, /Hafta İçi Her Gün/);
   await t.hook(message("yarın 10'da"));
   const fixed = lastSent(t);
   assert.match(fixed.body.text, /Yarın/);
@@ -405,7 +410,7 @@ async function world(day, time, items = []) {
   const w = { t, auth, log: [] };
   w.sync = async (change = x => x) => {
     for (let i = 0; i < 4; i++) {
-      const r = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor, items: local, prefs: { timeZone: TZ, prayer: w.prayer } } })).json();
+      const r = await (await t.call('/api/sync', { auth, body: { proto: 6, cursor, items: local, prefs: { timeZone: TZ, prayer: w.prayer, assist: w.assist } } })).json();
       w.res = r;
       assert.equal(r.error, undefined, r.error);
       if (!r.events) { cursor = r.cursor; break; }
@@ -448,7 +453,7 @@ timed('erteleme basılan andan sayılır, tekrarlar da o andan yürür', async (
   await press(w.t, btn(w.last(), 'Ertele'), w.last().id);
   assert.match(w.card().text, /sohbete yaz/);
   const labels = w.card().reply_markup.inline_keyboard.flat().map(b => b.text);
-  assert.deepEqual(labels, ['10 dk', '20 dk', '30 dk', '1 saat', '2 saat', 'Yarın', '← Geri'], 'elle gir düğmesi yok');
+  assert.deepEqual(labels, ['10 dk', '20 dk', '30 dk', '1 Saat', '2 Saat', 'Yarın', '← Geri'], 'elle gir düğmesi yok');
   await press(w.t, 'z:p1:2026-11-22:20', w.last().id);
   assert.match(w.card().text, /Ertelendi: 20:35/);
   await w.run('2026-11-22', '23:00');
@@ -663,7 +668,7 @@ test('"bu hafta hatırlat": taslak zamanı ben seçtim der, Ekle not da düşer,
   assert.deepEqual(add.item.reminders, [0]);
   assert.equal(note.type, 'note');
   assert.match(note.note.text, /^Kedinin kumunu değiştir!\nHatırlatma: \d+ \S+ \S+ \d\d:\d\d$/);
-  await press(t, btn(added, 'Geri al'), added.body.message_id);
+  await press(t, btn(added, 'Geri Al'), added.body.message_id);
   const after = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: sync.cursor, items: [add.item], prefs: {} } })).json();
   assert.deepEqual(after.events.map(e => [e.type, e.id]), [['remove', add.item.id], ['removeNote', note.note.id]]);
 });
@@ -723,11 +728,11 @@ timed('vakit: varsayılan kapalı, hiçbir servise istek gitmez', async () => {
 timed('vakit: 5 dk kala ve girince gelir, sohbette yalnız sonuncusu kalır', async () => {
   const w = await prayerWorld('2026-12-24', '12:00', vakit({ ikindi: { on: true, rem: [0, 5] }, aksam: { on: true, rem: [0] } }));
   await w.run('2026-12-24', '15:25');
-  assert.deepEqual([w.last().at, w.last().text], ['2026-12-24 15:22', '🌤 <b>İkindiye 5 dakika kaldı</b>\n15:27 · Kadıköy']);
+  assert.deepEqual([w.last().at, w.last().text], ['2026-12-24 15:22', '🌤 <b>İkindiye 5 Dakika Kaldı</b>\n15:27 · Kadıköy']);
   await w.run('2026-12-24', '23:59');
   assert.deepEqual(w.times(), ['15:22', '15:27', '17:48'].map(x => '2026-12-24 ' + x));
-  assert.equal(w.log[1].text, '🌤 <b>İkindi vakti girdi</b>\n15:27 · Kadıköy');
-  assert.equal(w.log[2].text, '🌇 <b>Akşam vakti girdi</b>\n17:48 · Kadıköy');
+  assert.equal(w.log[1].text, '🌤 <b>İkindi Vakti Girdi</b>\n15:27 · Kadıköy');
+  assert.equal(w.log[2].text, '🌇 <b>Akşam Vakti Girdi</b>\n17:48 · Kadıköy');
   assert.equal(w.log[2].body.reply_markup, undefined);
   const gone = w.t.calls.filter(c => c.method === 'deleteMessage').map(c => c.body.message_id);
   assert.deepEqual(gone, [w.log[0].id, w.log[1].id], 'yenisi gelince sade vakit mesajı kalkar');
@@ -750,14 +755,15 @@ timed('vakit: ayet yalnız istenen vakitte, besmeleyle ve en son hatırlatmada g
   assert.equal(w.hub.s.ayet.ready.length, 6, 'bir günlük ayet önceden hazır');
   w.t.down.add('alquran'); // servis sonradan düşse de ayet gelir
   await w.run('2026-12-24', '23:00');
-  const verse = w.log.map(x => x.text.includes(BESMELE));
+  const verse = w.log.map(x => x.text.includes(BESMELE_OKU));
   assert.deepEqual([w.times().map(x => x.slice(11)), verse], [['13:09', '15:12', '15:22', '17:43', '17:48'], [false, false, true, false, true]]);
-  const [head, bes, ...rest] = w.log[2].text.split('\n\n');
-  assert.equal(head, '🌤 <b>İkindiye 5 dakika kaldı</b>\n15:27 · Kadıköy');
-  assert.equal(bes, `${BESMELE}\n<i>Rahman ve Rahim olan Allah’ın adıyla</i>`);
-  assert.match(rest[0], /^آية \d+:\d+\nMeal \d+:\d+ &lt;b&gt;$/, 'önce Arapça, altında Türkçe');
-  assert.match(rest.at(-1), /^📖 <i>.+ suresi.* · Diyanet meali<\/i>$/);
-  assert.equal(w.log[2].text.split(BESMELE).length, 2, 'besmele bir kez');
+  const [head, title, bes, ...rest] = w.log[2].text.split('\n\n');
+  assert.equal(head, '🌤 <b>İkindiye 5 Dakika Kaldı</b>\n15:27 · Kadıköy');
+  assert.match(title, /^📖 <b>\S+( \S+)? Suresi(, \d+(\. Ayet|-\d+\. Ayetler))?<\/b>$/);
+  assert.equal(bes, `${BESMELE_OKU}\n<i>Rahman ve Rahim olan Allah’ın adıyla</i>`);
+  assert.match(rest[0], /^<b>\d+\.<\/b> Kul lehû [bcç]a\. Sûre\n<i>Meal \d+:\d+ &lt;b&gt;<\/i>$/, 'numara, okunuş, altında Türkçe');
+  assert.doesNotMatch(w.log[2].text, /\p{Script=Arabic}/u, 'istenmedikçe Arap harfi yok');
+  assert.equal(w.log[2].text.split(BESMELE_OKU).length, 2, 'besmele bir kez');
   const gone = w.t.calls.filter(c => c.method === 'deleteMessage').map(c => c.body.message_id);
   assert.ok(!gone.includes(w.log[2].id) && !gone.includes(w.log[4].id), 'ayetli mesaj okunmak için kalır');
 });
@@ -768,10 +774,10 @@ timed('vakit: ayet servisi hiç yanıt vermezse hatırlatma ayetsiz ama vaktinde
   w.prayer = vakit({ ikindi: { on: true, rem: [0], ayet: true } });
   await w.sync();
   await w.run('2026-12-24', '16:00');
-  assert.deepEqual(w.log.map(x => [x.at, x.text]), [['2026-12-24 15:27', '🌤 <b>İkindi vakti girdi</b>\n15:27 · Kadıköy']]);
+  assert.deepEqual(w.log.map(x => [x.at, x.text]), [['2026-12-24 15:27', '🌤 <b>İkindi Vakti Girdi</b>\n15:27 · Kadıköy']]);
   w.t.down.clear();
   await w.run('2026-12-25', '16:00');
-  assert.ok(w.last().text.includes(BESMELE), 'servis dönünce ayet de döner');
+  assert.ok(w.last().text.includes(BESMELE_OKU), 'servis dönünce ayet de döner');
 });
 
 timed('vakit: ayetler tükenene kadar tekrar etmez', async () => {
@@ -803,7 +809,7 @@ timed('vakit: ayar açılınca geçmiş vakit için mesaj gelmez, gönderim dü�
   w.t.failSend = false;
   await w.run('2026-12-24', '18:30');
   assert.deepEqual(w.times(), ['2026-12-24 17:49']);
-  assert.ok(w.last().text.includes(BESMELE), 'düşen gönderimin ayeti kaybolmaz');
+  assert.ok(w.last().text.includes(BESMELE_OKU), 'düşen gönderimin ayeti kaybolmaz');
 });
 
 timed('vakit: kapatınca ve duraklatınca susar, planlara ve sabah özetine karışmaz', async () => {
@@ -831,8 +837,8 @@ timed('vakit: eski uygulama ayarı silemez, deneme mesajı seçime uyar', async 
   const a = await (await w.t.call('/api/vakit-test', { auth: w.auth, body: { key: 'ikindi' } })).json();
   assert.deepEqual(a, { ok: true, verse: true });
   const sent = w.t.calls.filter(c => c.method === 'sendMessage').at(-1).body.text;
-  assert.match(sent, /^🌤 <b>İkindi vakti girdi<\/b>\n15:27 · Kadıköy/);
-  assert.match(sent, /<i>Bu bir deneme<\/i>$/);
+  assert.match(sent, /^🌤 <b>İkindi Vakti Girdi<\/b>\n15:27 · Kadıköy/);
+  assert.match(sent, /<i>Bu bir deneme\.<\/i>$/);
   const b = await (await w.t.call('/api/vakit-test', { auth: w.auth, body: { key: 'yatsi' } })).json();
   assert.equal(b.verse, false);
   await w.set({ on: true });
@@ -865,23 +871,291 @@ test('vakit kaynağı: bozuk satır alınmaz', () => {
   assert.deepEqual(readDiyanet('<html>bakım</html>'), {});
 });
 
+const verseBody = (sure, ar, oku, tr, from = 1) => ({ data: [['quran-simple', ar], ['tr.transliteration', oku], ['tr.diyanet', tr]].map(([identifier, list]) => ({ number: sure, edition: { identifier }, ayahs: list.map((text, i) => ({ numberInSurah: from + i, text })) })) });
+const LOOK = { okunus: true, meal: true, arapca: false, duzen: 'ayet' };
 test('ayet: eksik yanıt ayet sayılmaz, besmele iki kez yazılmaz, ortak meal bir kez', () => {
-  const body = (sure, total, ar, tr, from = 1) => ({ data: [['quran-simple', ar], ['tr.diyanet', tr]].map(([identifier, list]) => ({ number: sure, numberOfAyahs: total, edition: { identifier }, ayahs: list.map((text, i) => ({ numberInSurah: from + i, text })) })) });
-  const ihlas = readVerse('112:1-4', body(112, 4, [BESMELE + ' قُلْ', 'اللَّهُ', 'لَمْ', 'وَلَمْ'], ['De ki', 'Bir', 'İki', 'İki']));
-  assert.deepEqual(ihlas, { ref: '112:1-4', label: 'İhlâs suresi', rows: [[['قُلْ'], 'De ki'], [['اللَّهُ'], 'Bir'], [['لَمْ', 'وَلَمْ'], 'İki']] });
-  assert.equal(readVerse('2:153', body(2, 286, ['يَا'], ['Ey'], 153)).label, 'Bakara suresi, 153. ayet');
-  assert.equal(readVerse('94:7-8', body(94, 8, ['فَ', 'وَ'], ['a', 'b'], 7)).label, 'İnşirâh suresi, 7-8. ayetler');
-  assert.throws(() => readVerse('112:1-4', body(112, 4, ['قُلْ', 'ا', 'ل', 'و'], ['a', 'b', 'c', 'd'])), /besmele/);
-  assert.throws(() => readVerse('2:153', body(2, 286, ['يَا'], ['Ey'], 154)), /eksik/);
-  assert.throws(() => readVerse('2:153', body(2, 286, ['Not found'], ['Ey'], 153)), /eksik/);
+  const ihlas = readVerse('112:1-4', verseBody(112, [BESMELE + ' قُلْ', 'اللَّهُ', 'لَمْ', 'وَلَمْ'], ['ḳul', 'allâh', 'lem', 'velem'], ['De ki', 'Bir', 'İki', 'İki']));
+  assert.deepEqual(ihlas.ayet[0], { no: 1, ar: 'قُلْ', oku: 'Kul', tr: 'De ki' });
+  assert.deepEqual(verseBlock(ihlas, LOOK), ['📖 <b>İhlâs Suresi</b>', `${BESMELE_OKU}\n<i>Rahman ve Rahim olan Allah’ın adıyla</i>`, '<b>1.</b> Kul\n<i>De ki</i>', '<b>2.</b> Allâh\n<i>Bir</i>', '<b>3.</b> Lem\n<b>4.</b> Velem\n<i>İki</i>']);
+  assert.deepEqual(verseBlock(ihlas, { ...LOOK, duzen: 'toplu' }).slice(1), [`<b>Okunuşu</b>\n${BESMELE_OKU}\n<b>1.</b> Kul\n<b>2.</b> Allâh\n<b>3.</b> Lem\n<b>4.</b> Velem`, '<b>Türkçesi</b>\nRahman ve Rahim olan Allah’ın adıyla\n<b>1.</b> De ki\n<b>2.</b> Bir\n<b>3-4.</b> İki']);
+  assert.equal(verseBlock(ihlas, { ...LOOK, okunus: false }).at(-1), '<b>3-4.</b> İki');
+  assert.equal(verseBlock(ihlas, { ...LOOK, meal: false, arapca: true }).at(-1), '<b>3.</b> لَمْ\nLem\n<b>4.</b> وَلَمْ\nVelem');
+  const ok = [['يَا'], ['yâ'], ['Ey']];
+  assert.throws(() => readVerse('112:1-4', verseBody(112, ['قُلْ', 'ا', 'ل', 'و'], ['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'])), /besmele/);
+  assert.throws(() => readVerse('2:153', verseBody(2, ...ok, 154)), /eksik/);
+  assert.throws(() => readVerse('2:153', verseBody(2, ['Not found'], ['yâ'], ['Ey'], 153)), /eksik/);
+  assert.throws(() => readVerse('2:153', verseBody(2, ['يَا'], [], ['Ey'], 153)), /eksik/, 'okunuşu gelmeyen ayet gönderilmez');
   assert.throws(() => readVerse('2:153', {}), /eksik/);
-  assert.equal(sureName(114), 'Nâs');
   assert.ok(VERSES.every(r => !r.startsWith('9:')) && new Set(VERSES).size === VERSES.length);
+});
+test('ayet: okunuş Türkçe okunur, başlıklar büyük harfle yazılır', () => {
+  assert.equal(okunus('innâ a`ṭaynâke-lkevŝer.'), "İnnâ a'taynâkel kevser.");
+  assert.equal(okunus('ḳul hüve-llâhü eḥad.'), 'Kul hüvellâhü ehad.');
+  assert.equal(okunus('elḥamdü lillâhi rabbi-l`âlemîn.'), 'Elhamdü lillâhi rabbil âlemîn.');
+  assert.equal(okunus('elif-lâm-mîm.'), 'Elif lâm mîm.');
+  assert.equal(okunus('yâ-sîn.'), 'Yâsîn.');
+  assert.deepEqual(['108:1-3', '1:1-7', '2:255', '36:1-5'].map(verseTitle), ['Kevser Suresi', 'Fatiha Suresi', 'Bakara Suresi, 255. Ayet', 'Yâsîn Suresi, 1-5. Ayetler']);
+  const packed = packMessages(['a'.repeat(3000), 'b'.repeat(2000), Array(60).fill('c'.repeat(100)).join('\n')]);
+  assert.ok(packed.every(m => m.length <= 3900));
+  assert.equal(packed.join('\n').split('c'.repeat(100)).length, 61, 'bölünen mesajda satır kaybolmaz');
+});
+timed('ayet: seçilen sureler sırayla gelir, bitince öbürüne geçer, deneme sırayı bozmaz', async () => {
+  const p = vakit({ ogle: { on: true, rem: [0], ayet: true } });
+  const w = await prayerWorld('2026-12-24', '12:00', { ...p, verse: { sureler: [67, 108], adet: 10 } });
+  const title = () => w.last().text.match(/📖 <b>(.+?)<\/b>/)[1];
+  await w.t.call('/api/vakit-test', { auth: w.auth, body: { key: 'ogle' } });
+  assert.match(lastSent(w.t).body.text, /Mülk Suresi, 1-10\. Ayetler/);
+  const seen = [];
+  for (let d = 24; d < 30; d++) { await w.run(`2026-12-${d}`, '14:00'); seen.push(title()); }
+  assert.deepEqual(seen, ['Mülk Suresi, 1-10. Ayetler', 'Mülk Suresi, 11-20. Ayetler', 'Mülk Suresi, 21-30. Ayetler', 'Kevser Suresi', 'Mülk Suresi, 1-10. Ayetler', 'Mülk Suresi, 11-20. Ayetler']);
+  // Ayet sayısı değişince kaldığı yerden sürer
+  await w.set({ ...p, verse: { sureler: [67, 108], adet: 3 } });
+  await w.run('2026-12-30', '14:00');
+  assert.equal(title(), 'Mülk Suresi, 21-23. Ayetler');
+  assert.equal((await (await w.t.call('/api/ayet', { auth: w.auth, body: {} })).json()).next, 'Mülk Suresi, 24-26. Ayetler');
+  assert.equal((await (await w.t.call('/api/ayet', { auth: w.auth, body: { do: 'restart' } })).json()).next, 'Mülk Suresi, 1-3. Ayetler');
+  await w.set({ ...p, verse: { sureler: [] } });
+  await w.run('2026-12-31', '14:00');
+  assert.ok(VERSES.includes(w.hub.s.ayet.ready[0].ref), 'karışığa dönünce hazır bekleyen sıra ayetleri kalkar');
 });
 
 // Servisin gerçek yanıtı (İhlâs, 112). Hareke sırası elle yazılan metinden farklı olabildiği için uydurma veri yetmez.
 test('ayet: gerçek yanıtta sure başındaki besmele ayrılır', () => {
-  const v = readVerse('112:1-4', {"data": [{"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "quran-simple"}, "ayahs": [{"numberInSurah": 1, "text": "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064e\u0647\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0652\u0645\u064e\u0670\u0646\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0650\u064a\u0645\u0650 \u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c"}, {"numberInSurah": 2, "text": "\u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0627\u0644\u0635\u0651\u064e\u0645\u064e\u062f\u064f"}, {"numberInSurah": 3, "text": "\u0644\u064e\u0645\u0652 \u064a\u064e\u0644\u0650\u062f\u0652 \u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064f\u0648\u0644\u064e\u062f\u0652"}, {"numberInSurah": 4, "text": "\u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064e\u0643\u064f\u0646\u0652 \u0644\u064e\u0647\u064f \u0643\u064f\u0641\u064f\u0648\u064b\u0627 \u0623\u064e\u062d\u064e\u062f\u064c"}]}, {"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "tr.diyanet"}, "ayahs": [{"numberInSurah": 1, "text": "De ki: O Allah bir tektir."}, {"numberInSurah": 2, "text": "Allah her şeyden müstağni ve her şey O'na muhtaçtır."}, {"numberInSurah": 3, "text": "O doğurmamış ve doğmamıştır."}, {"numberInSurah": 4, "text": "Hiçbir şey O'na denk değildir."}]}]});
-  assert.equal(v.rows[0][0][0], '\u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c');
-  assert.deepEqual(v.rows.map(r => r[1]), ["De ki: O Allah bir tektir.", "Allah her şeyden müstağni ve her şey O'na muhtaçtır.", "O doğurmamış ve doğmamıştır.", "Hiçbir şey O'na denk değildir."]);
+  const v = readVerse('112:1-4', {"data": [{"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "quran-simple"}, "ayahs": [{"numberInSurah": 1, "text": "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064e\u0647\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0652\u0645\u064e\u0670\u0646\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0650\u064a\u0645\u0650 \u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c"}, {"numberInSurah": 2, "text": "\u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0627\u0644\u0635\u0651\u064e\u0645\u064e\u062f\u064f"}, {"numberInSurah": 3, "text": "\u0644\u064e\u0645\u0652 \u064a\u064e\u0644\u0650\u062f\u0652 \u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064f\u0648\u0644\u064e\u062f\u0652"}, {"numberInSurah": 4, "text": "\u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064e\u0643\u064f\u0646\u0652 \u0644\u064e\u0647\u064f \u0643\u064f\u0641\u064f\u0648\u064b\u0627 \u0623\u064e\u062d\u064e\u062f\u064c"}]}, {"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "tr.transliteration"}, "ayahs": [{"numberInSurah": 1, "text": "ḳul hüve-llâhü eḥad."}, {"numberInSurah": 2, "text": "allâhu-ṣṣamed."}, {"numberInSurah": 3, "text": "lem yelid velem yûled."}, {"numberInSurah": 4, "text": "velem yekül lehû küfüven eḥad."}]}, {"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "tr.diyanet"}, "ayahs": [{"numberInSurah": 1, "text": "De ki: O Allah bir tektir."}, {"numberInSurah": 2, "text": "Allah her şeyden müstağni ve her şey O'na muhtaçtır."}, {"numberInSurah": 3, "text": "O doğurmamış ve doğmamıştır."}, {"numberInSurah": 4, "text": "Hiçbir şey O'na denk değildir."}]}]});
+  assert.deepEqual(v.ayet.map(a => a.oku), ['Kul hüvellâhü ehad.', 'Allâhus samed.', 'Lem yelid velem yûled.', 'Velem yekül lehû küfüven ehad.']);
+  assert.equal(v.ayet[0].ar, '\u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c');
+  assert.deepEqual(v.ayet.map(a => a.tr), ["De ki: O Allah bir tektir.", "Allah her şeyden müstağni ve her şey O'na muhtaçtır.", "O doğurmamış ve doğmamıştır.", "Hiçbir şey O'na denk değildir."]);
+});
+
+// ---------- 6.1: Akıllı Takip ----------
+const LAUNDRY = 'Çamaşırları makineden al, 1 saat sonra bana hatırlat';
+const quick = async (w, text) => (await w.t.call('/api/quick', { auth: w.auth, body: { text } })).text();
+const lastCard = w => w.t.calls.filter(c => c.method === 'sendMessage' && c.id).at(-1);
+const plans = w => w.hub.s.cal.items.filter(i => i.status === 'pending').map(i => `${i.date} ${i.time} ${i.title}`);
+// 2026-12-24 perşembe. Akşam 17:00'de başlayıp gece 01:00'de biten iş, cuma ve cumartesi.
+const NIGHT = { work: { 5: { from: '17:00', to: '01:00' }, 6: { from: '17:00', to: '01:00' } } };
+
+timed('akıllı takip: çamaşır zinciri eklenmeden yürür, katlama işe ve uykuya denk gelmez', async () => {
+  const w = await world('2026-12-24', '20:00');
+  w.assist = NIGHT;
+  await w.sync();
+  assert.match(await quick(w, LAUNDRY), /Çamaşırları makineden al/);
+  await w.run('2026-12-24', '21:01');
+  assert.deepEqual(w.times(), ['2026-12-24 21:00']);
+  await press(w.t, btn(w.last(), 'Tamamlandı'), w.last().id);
+  await w.run('2026-12-24', '21:40');
+  assert.deepEqual([w.last().at, w.last().text], ['2026-12-24 21:31', '🧺 <b>Çamaşırları astın mı?</b>']);
+  assert.deepEqual(w.last().body.reply_markup.inline_keyboard.flat().map(b => b.text), ['✅ Evet', '❌ Hayır']);
+  await press(w.t, btn(w.last(), 'Evet'), w.last().id);
+  assert.match(w.card().text, /Harika.*Çamaşırları topla, katla, dolaba diz<\/b>\nCumartesi 10:30/s);
+  assert.deepEqual(plans(w), ['2026-12-26 10:30 Çamaşırları topla, katla, dolaba diz'], 'cuma akşamı işte, cumartesi sabahı evde');
+  assert.equal((await w.sync()).length, 2, 'plan uygulamada da görünür');
+  await w.run('2026-12-26', '10:30');
+  assert.deepEqual([w.log.length, w.last().at], [3, '2026-12-26 10:30']);
+  await press(w.t, btn(w.last(), 'Tamamlandı'), w.last().id);
+  await w.run('2026-12-28', '00:00');
+  assert.equal(w.log.length, 3, 'zincir orada biter');
+});
+
+timed('akıllı takip: her günün kendi çalışma saati geçerlidir', async () => {
+  const w = await world('2026-12-24', '08:00');
+  // Perşembe gündüz, cuma gece; cumartesi izin.
+  w.assist = { work: { 4: { from: '09:00', to: '18:00' }, 5: { from: '17:00', to: '01:00' } } };
+  await w.sync();
+  const busy = busyTimes([], w.hub.s.cal.prefs, zonedMs('2026-12-24', '00:00', TZ), zonedMs('2026-12-26', '23:00', TZ)).map(r => r.map(ms => `${dayAt(ms, TZ)} ${hmAt(ms, TZ)}`));
+  assert.deepEqual(busy, [['2026-12-24 09:00', '2026-12-24 18:00'], ['2026-12-25 17:00', '2026-12-26 01:00']]);
+});
+
+timed('akıllı takip: çalışma saati girilmemişse de katlama akşama değil ertesi sabaha kalır', async () => {
+  const w = await world('2026-12-24', '20:00');
+  await w.sync();
+  await quick(w, LAUNDRY);
+  await w.run('2026-12-24', '21:01');
+  await press(w.t, btn(w.last(), 'Tamamlandı'), w.last().id);
+  await w.run('2026-12-24', '21:40');
+  await press(w.t, btn(w.last(), 'Evet'), w.last().id);
+  assert.deepEqual(plans(w), ['2026-12-26 10:00 Çamaşırları topla, katla, dolaba diz']);
+});
+
+timed('akıllı takip: Hayır deyince süre sorulur, yazarak da söylenir, sonraki sefer daha doğru sorar', async () => {
+  const w = await world('2026-12-24', '12:00', [fish({ title: 'Çamaşırları makineden al', date: '2026-12-24', time: '13:00' })]);
+  await w.run('2026-12-24', '13:00');
+  await press(w.t, btn(w.last(), 'Tamamlandı'), w.last().id);
+  await w.run('2026-12-24', '13:35');
+  const ask = w.last().id;
+  await press(w.t, btn(w.last(), 'Hayır'), ask);
+  assert.match(w.card().text, /Ne zaman tekrar sorayım/);
+  await w.say('45 dk');
+  assert.equal(w.drafts(), 0, 'süre yeni plan sanılmaz');
+  assert.ok(deleted(w.t).includes(ask));
+  await w.run('2026-12-24', '15:00');
+  assert.equal(w.last().at, '2026-12-24 14:20');
+  await w.say('evet');
+  assert.match(plans(w)[0], /2026-12-25 15:00 Çamaşırları topla/);
+  assert.equal(w.hub.s.brain.links['#camasir.al'].after, 75, 'soru erken geldi, bir dahakine geç sorar');
+});
+
+timed('akıllı takip: yazılan "astım" anlaşılır, kendisi eklenince sormaz, iki kez silinince önermez', async () => {
+  const w = await world('2026-12-24', '12:00');
+  await w.say('Çamaşırları astım');
+  assert.equal(w.drafts(), 0);
+  assert.match(lastCard(w).body.text, /Çamaşırları topla/);
+  const undo = btn(lastCard(w), 'Ekleme');
+  await press(w.t, undo, lastCard(w).id);
+  assert.deepEqual(plans(w), []);
+  await w.run('2026-12-24', '14:00');
+  await w.say('çamaşırları astım');
+  await press(w.t, btn(lastCard(w), 'Ekleme'), lastCard(w).id);
+  await w.run('2026-12-24', '16:00');
+  await w.say('çamaşırları astım');
+  assert.deepEqual(plans(w), [], 'iki kez istenmedi');
+  // Sorulacak işi kullanıcı kendisi planladıysa soru düşer
+  await w.say('Bulaşık makinesini çalıştırdım');
+  assert.equal(w.hub.s.brain.asks.length, 1);
+  assert.match(await quick(w, 'Bulaşıkları yarın 10da makineden çıkar'), /Bulaşık/);
+  assert.equal(w.hub.s.brain.asks.length, 0);
+});
+
+timed('akıllı takip: uygulamada bitirilen işin devamı sorulur, geri alınınca soru düşer', async () => {
+  const w = await world('2026-12-24', '12:00', [fish({ id: 'c1', title: 'Çamaşırları makineden al', date: '2026-12-24', time: '11:30' })]);
+  const mark = status => w.sync(list => list.map(i => (i.id === 'c1' && i.status !== status ? { ...i, status, updatedAt: new Date(Date.now()).toISOString() } : i)));
+  await mark('done');
+  assert.equal(w.hub.s.brain.asks.length, 1);
+  await mark('pending');
+  assert.equal(w.hub.s.brain.asks.length, 0);
+  await mark('done');
+  await w.run('2026-12-24', '12:40');
+  assert.match(w.last().text, /astın mı/);
+  await w.say('hayır');
+  w.assist = { on: false };
+  await w.sync();
+  assert.ok(deleted(w.t).includes(w.last().id), 'kapatınca bekleyen soru kalkar');
+  await w.run('2026-12-27', '12:00');
+  assert.equal(w.log.length, 1);
+});
+
+timed('akıllı takip: aynı gün ve saatte yapılan iş öğrenilir ve önceden sorulur', async () => {
+  const w = await world('2026-12-03', '20:00');
+  for (const day of ['2026-12-03', '2026-12-10']) {
+    await w.run(day, '20:00');
+    await quick(w, LAUNDRY);
+    await w.run(day, '21:00');
+    await press(w.t, btn(w.last(), 'Tamamlandı'), w.last().id);
+    await w.run(day, '21:31');
+    await press(w.t, btn(w.last(), 'Evet'), w.last().id);
+  }
+  await w.run('2026-12-17', '20:01');
+  assert.equal(w.last().at, '2026-12-17 20:00');
+  assert.match(w.last().text, /^🧺 <b>Çamaşırları makineden al<\/b>\nPerşembe günleri çamaşır yıkıyorsun\. Bugün de 21:00'de hatırlatayım mı\?$/);
+  await press(w.t, btn(w.last(), 'Evet'), w.last().id);
+  assert.ok(plans(w).includes('2026-12-17 21:00 Çamaşırları makineden al'), plans(w).join());
+  const view = await (await w.t.call('/api/akil', { auth: w.auth, method: 'GET' })).json();
+  assert.deepEqual(view.habits.map(h => [h.title, h.when, h.time]), [['Çamaşırları makineden al', 'Perşembe günleri', '21:00']]);
+  // Bir hafta sonra düzenli plana çevrilir, bir daha sorulmaz
+  await w.run('2026-12-24', '20:01');
+  await press(w.t, btn(w.last(), 'Her Perşembe'), w.last().id);
+  const weekly = w.hub.s.cal.items.find(i => i.repeat === 'weekly');
+  assert.deepEqual([weekly.title, weekly.weekdays, weekly.time], ['Çamaşırları makineden al', [4], '21:00']);
+  const n = w.log.length;
+  await w.run('2026-12-31', '20:30');
+  assert.ok(!w.log.slice(n).some(x => /hatırlatayım mı/.test(x.text)));
+});
+
+timed('akıllı takip: listede olmayan işin devamını AI bulur, sonucu saklar; ilgisizse susar', async () => {
+  const w = await world('2026-12-24', '12:00');
+  const asked = [];
+  w.t.env.AI.run = async (model, input) => {
+    const title = input.messages.at(-1).content; asked.push(title);
+    const out = /halı/i.test(title) ? { devam: true, is: 'Halıyı yıkamacıdan al', soru: 'Halıyı yıkamacıdan aldın mı?', dakika: 60, emin: 5 } : { devam: false, is: '', soru: '', dakika: 0, emin: 5 };
+    return { choices: [{ message: { content: JSON.stringify(out) } }] };
+  };
+  const add = async (title, time) => { await quick(w, `${title} bugün ${time}`); await w.run('2026-12-24', time); await press(w.t, btn(w.last(), 'Tamamlandı'), w.last().id); };
+  await add('Halıyı yıkamaya ver', '13:00');
+  await add('Kediye mama ver', '13:10');
+  await add('Kediye mama ver', '13:20');
+  assert.deepEqual(asked, ['Halıyı yıkamaya ver', 'Kediye mama ver'], 'aynı iş ikinci kez sorulmaz');
+  await w.run('2026-12-24', '14:01');
+  assert.match(w.last().text, /Halıyı yıkamacıdan aldın mı\?.*Bunu ben tahmin ettim/s);
+  await press(w.t, btn(w.last(), 'Hayır'), w.last().id);
+  await press(w.t, `q:${w.hub.s.brain.asks[0].id}:m`, w.last().id);
+  assert.equal(w.hub.s.brain.asks.length, 0);
+  await add('Halıyı yıkamaya ver', '15:00');
+  await w.run('2026-12-24', '23:00');
+  assert.equal(w.last().at, '2026-12-24 14:50', 'bir daha sorma denince sormaz');
+  assert.equal(asked.length, 2);
+});
+
+timed('akıllı takip: kullanıcının kendi sırası öğrenilir', async () => {
+  const w = await world('2026-12-07', '09:00');
+  w.t.env.AI.run = async () => ({ choices: [{ message: { content: '{"devam":false,"is":"","soru":"","dakika":0,"emin":5}' } }] });
+  for (const day of ['07', '09', '14']) {
+    await w.run('2026-12-' + day, '10:00');
+    await quick(w, 'Arabayı yıkat bugün 11:00');
+    await w.run('2026-12-' + day, '11:00');
+    await press(w.t, btn(w.last(), 'Tamamlandı'), w.last().id);
+    if (day === '14') break;
+    await w.run('2026-12-' + day, '11:20');
+    await quick(w, 'Lastiklere hava bas bugün 13:00');
+    await w.run('2026-12-' + day, '13:00');
+    await press(w.t, btn(w.last(), 'Tamamlandı'), w.last().id);
+  }
+  await w.run('2026-12-14', '11:05');
+  assert.match(w.last().text, /Lastiklere hava bas<\/b>\n“Arabayı yıkat” bitince genelde bunu da yapıyorsun\. Bugün 13:00 için ekleyeyim mi\?/);
+  await press(w.t, btn(w.last(), 'Evet'), w.last().id);
+  assert.ok(plans(w).includes('2026-12-14 13:00 Lastiklere hava bas'));
+});
+
+timed('akıllı takip: "yaptım" son hatırlatmayı bitirir, yanıtsız soru kalkar, üçüncüden sonra sorulmaz', async () => {
+  const w = await world('2026-12-20', '08:00', [20, 21, 22, 23].map(d => fish({ id: 'b' + d, title: 'Bulaşık makinesini çalıştır', date: `2026-12-${d}`, time: '12:00' })));
+  for (const d of [20, 21, 22]) {
+    await w.run(`2026-12-${d}`, '12:01');
+    await w.say('yaptım');
+    assert.equal(w.hub.s.cal.items.find(i => i.id === 'b' + d).status, 'done');
+    await w.run(`2026-12-${d}`, '15:00');
+    assert.match(w.last().text, /boşalttın mı/);
+  }
+  await w.run('2026-12-23', '12:00');
+  await w.say('yaptım');
+  await w.run('2026-12-23', '23:00');
+  assert.equal(w.last().at, '2026-12-23 12:00', 'üç kez yanıtsız kalan soru bırakılır');
+  await w.run('2026-12-24', '12:00');
+  assert.match(w.last().text, /Her gün bu saatlerde yapıyorsun\. Bugün de 12:00'de hatırlatayım mı/);
+  assert.equal(w.drafts(), 0);
+});
+
+timed('akıllı takip: eski uygulama yeni ayarları silemez, öğrenilenler unutulur', async () => {
+  const w = await world('2026-12-24', '12:00');
+  w.assist = NIGHT;
+  await w.sync();
+  await w.t.call('/api/sync', { auth: w.auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } });
+  assert.deepEqual(w.hub.s.cal.prefs.assist.work, NIGHT.work);
+  await w.say('çamaşır makinesini çalıştırdım');
+  let v = await (await w.t.call('/api/akil', { auth: w.auth, body: {} })).json();
+  assert.deepEqual([v.waiting.length, v.awake.from, v.awake.to, v.on], [1, '09:30', '02:30', true]);
+  v = await (await w.t.call('/api/akil', { auth: w.auth, body: { do: 'forget' } })).json();
+  assert.deepEqual([v.waiting.length, v.seen, v.links.length], [0, 0, 0]);
+});
+
+test('akıllı takip: aynı iş tanınır, benzemeyenler karışmaz', () => {
+  const key = t => taskKey(t);
+  assert.deepEqual(['Çamaşırları makineden al', 'Çamaşırları as', 'Çamaşır makinesini çalıştır', 'Kan tahlili ver'].map(key), ['#camasir.al', '#camasir.as', '#camasir.yika', '#tahlil']);
+  for (const t of ['Çamaşır suyu al', 'Çamaşır makinesi al', 'Kanepe ver', 'Ocak ayı raporunu yaz', 'Yemek sipariş et', 'Bulaşıkları yıka']) assert.notEqual(key(t)[0], '#', t);
+  assert.ok(sameWords(fold('kedinin kumunu değiştir'), fold('Kedi kumu değiştir')));
+  assert.ok(!sameWords(fold('Ahmeti ara'), fold('Mehmeti ara')) && !sameWords(fold('süt al'), fold('ekmek al')));
+  assert.deepEqual(['Çamaşırları astım.', 'Kedinin kumunu değiştirmedim', 'Çamaşırları astın mı?', 'yarın gideceğim'].map(reported), ['Çamaşırları as', '', '', '']);
+  assert.deepEqual(['Evet', 'evet astım', 'Hayır', 'daha değil', 'yok olmadı', 'Evet market listesi hazırlanacak yarın akşama'].map(yesNo), ['y', 'y', 'n', 'n', 'n', '']);
+  assert.deepEqual(['21:00', '19:30', '18:45', '10:00', '09:20', '06:00', '13:40', '04:00', '00:00'].map(atClock), ["21:00'de", "19:30'da", "18:45'te", "10:00'da", "09:20'de", "06:00'da", "13:40'ta", "04:00'te", "00:00'da"]);
+});
+test('akıllı takip: AI önerisi denetlenir, dağınık saatlerden alışkanlık çıkmaz', () => {
+  const ok = { devam: true, is: 'Halıyı al', soru: 'Halıyı aldın mı?', dakika: 60, emin: 5 };
+  assert.deepEqual(readNext('Halıyı yıkamaya ver', ok), { title: 'Halıyı al', ask: 'Halıyı aldın mı?', after: 60 });
+  for (const bad of [{ emin: 2 }, { soru: 'Halıyı al' }, { dakika: 0 }, { is: '' }, { devam: false }]) assert.equal(readNext('Halıyı yıkamaya ver', { ...ok, ...bad }), false);
+  assert.equal(readNext('Halıyı al', ok), false, 'aynı iş yeniden önerilmez');
+  const b = newBrain(), now = ist('2026-12-24', '12:00');
+  const put = (k, day, time) => b.log.push({ k, t: k, id: k + day + time, a: 0, p: 0, d: ist(day, time) });
+  put('a', '2026-12-10', '09:00'); put('a', '2026-12-17', '20:00');          // saat tutmuyor
+  put('b', '2026-11-05', '20:00'); put('b', '2026-12-17', '20:00');          // haftaların çoğunda yok
+  for (const d of ['21', '22', '23']) put('c', '2026-12-' + d, '08:00');     // üç gün yetmez
+  for (const d of ['04', '09', '14', '19']) put('d', '2026-12-' + d, '18:00'); // beş günde bir
+  assert.deepEqual(habitsOf(b, now, TZ).map(h => [h.k, h.every, h.min]), [['d', 5, 1080]]);
 });

@@ -32,6 +32,7 @@ export const HELP = [
   '• <i>Not aklımdaki fikir</i>',
   '• Hatırlatmayı ertelemek için süreyi yaz: <i>20 dk</i>, <i>1 gün 5 saat</i>.',
   '• Saatsiz yazarsan yapılacaklara eklerim.',
+  '• İşini bitirince devamını sorarım. Düğmeye dokun ya da <i>evet</i>, <i>hayır</i>, <i>çamaşırları astım</i> yaz.',
   '• Taslak açıkken <i>yarın 10\'da</i> yazarsan taslağı düzeltirim.',
   '',
   '/bugun · /yarin · /hafta',
@@ -71,7 +72,7 @@ export function nextLine(dues, tz, today, max = 6) {
 export function prayerMessage(job, left, place) {
   const v = vakitOf(job.key);
   const n = Math.max(1, left), h = Math.floor(n / 60), m = n % 60;
-  const head = job.rem ? `${v.to} ${[h ? `${h} saat` : '', m ? `${m} dakika` : ''].filter(Boolean).join(' ')} kaldı` : v.entered;
+  const head = job.rem ? `${v.to} ${[h ? `${h} Saat` : '', m ? `${m} Dakika` : ''].filter(Boolean).join(' ')} Kaldı` : v.entered;
   return `${v.emoji} <b>${head}</b>\n${job.time} · ${esc(place.label)}`;
 }
 export const snoozedMessage = (job, until, today, tz) => `${reminderMessage(job, today)}\n⏰ Ertelendi: ${whenAt(until, tz, today)}`;
@@ -82,7 +83,7 @@ export function reminderButtons(itemId, origin, { mode = 'main' } = {}) {
   const k = `${itemId}:${origin}`;
   if (mode === 'snooze') return buttons([
     [['10 dk', `z:${k}:10`], ['20 dk', `z:${k}:20`], ['30 dk', `z:${k}:30`]],
-    [['1 saat', `z:${k}:60`], ['2 saat', `z:${k}:120`], ['Yarın', `z:${k}:1440`]],
+    [['1 Saat', `z:${k}:60`], ['2 Saat', `z:${k}:120`], ['Yarın', `z:${k}:1440`]],
     [['← Geri', `b:${k}`]],
   ]);
   return buttons([[['✓ Tamamlandı', `d:${k}`], [mode === 'snoozed' ? '⏰ Değiştir' : '⏰ Ertele', `e:${k}`]]]);
@@ -126,8 +127,8 @@ export function digestMessage(items, prefs, now) {
 export { summary, dayAdd };
 
 // Düğmeli taslak: main | day | time | rem | rep
-const REM_OPTS = [[0, 'Vaktinde'], [1, '1 dk'], [5, '5 dk'], [10, '10 dk'], [15, '15 dk'], [30, '30 dk'], [60, '1 sa'], [120, '2 sa'], [1440, '1 gün'], [4320, '3 gün'], [10080, '1 hafta'], ['M1', '1 ay']];
-const DAY_OPTS = [[0, 'Aynı gün'], [1440, '1 gün'], [4320, '3 gün'], [10080, '1 hafta'], [20160, '2 hafta'], ['M1', '1 ay'], ['M2', '2 ay'], ['M12', '1 yıl']];
+const REM_OPTS = [[0, 'Vaktinde'], [1, '1 dk'], [5, '5 dk'], [10, '10 dk'], [15, '15 dk'], [30, '30 dk'], [60, '1 sa'], [120, '2 sa'], [1440, '1 Gün'], [4320, '3 Gün'], [10080, '1 Hafta'], ['M1', '1 Ay']];
+const DAY_OPTS = [[0, 'Aynı Gün'], [1440, '1 Gün'], [4320, '3 Gün'], [10080, '1 Hafta'], [20160, '2 Hafta'], ['M1', '1 Ay'], ['M2', '2 Ay'], ['M12', '1 Yıl']];
 export function draftView(d, today, mode = 'main', { reminderDefaults = [10], allDayTime = ALL_DAY } = {}) {
   const it = d.item, x = (op, arg = '') => `x:${d.id}:${op}${arg !== '' ? ':' + arg : ''}`;
   const when = it.repeat !== 'none' ? repeatLabel(it) : it.date ? `${dayLabel(it.date, today)}${dayLabel(it.date, today).match(/^(Bugün|Yarın|Dün)$/) ? ', ' + shortDate(it.date) : ''}` : 'Tarihsiz (Yapılacaklar)';
@@ -157,12 +158,12 @@ export function draftView(d, today, mode = 'main', { reminderDefaults = [10], al
     const g = (every, times, l) => [((it.nag?.every === every && it.nag?.times === times) ? '✓ ' : '') + l, x('g', `${every}x${times}`)];
     const opts = it.time ? REM_OPTS : DAY_OPTS;
     const grid = Array.from({ length: Math.ceil(opts.length / 4) }, (_, i) => opts.slice(i * 4, i * 4 + 4).map(r));
-    rows = [...grid, [[rem.length ? 'Hatırlatma yok' : '✓ Hatırlatma yok', x('r', 'none')]],
+    rows = [...grid, [[rem.length ? 'Hatırlatma Yok' : '✓ Hatırlatma Yok', x('r', 'none')]],
       [g(10, 3, '🔁 10dk×3'), g(10, 5, '🔁 10dk×5'), g(30, 2, '🔁 30dk×2'), [it.nag ? 'Tekrarsız' : '✓ Tekrarsız', x('g', 'none')]], [back]];
   } else if (mode === 'rep') {
     const cur = it.repeat === 'weekly' ? (it.weekdays.join() === '1,2,3,4,5' ? 'weekdays' : it.weekdays.join() === '6,0' ? 'weekend' : 'weekly') : it.repeat;
     const p = (v, l) => [(cur === v ? '✓ ' : '') + l, x('p', v)];
-    rows = [[p('none', 'Tekrar yok'), p('daily', 'Her gün')], [p('weekdays', 'Hafta içi'), p('weekend', 'Hafta sonu')], [p('weekly', 'Her hafta'), p('monthly', 'Her ay'), p('yearly', 'Her yıl')], [back]];
+    rows = [[p('none', 'Tekrar Yok'), p('daily', 'Her Gün')], [p('weekdays', 'Hafta İçi'), p('weekend', 'Hafta Sonu')], [p('weekly', 'Her Hafta'), p('monthly', 'Her Ay'), p('yearly', 'Her Yıl')], [back]];
   } else if (mode === 'txt') {
     rows = [[back]];
   } else {

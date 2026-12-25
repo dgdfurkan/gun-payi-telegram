@@ -1,11 +1,11 @@
 // Uygulama kabuğunu önbellekler; kişisel veri IndexedDB'de kalır, burada silinmez.
-const VERSION = '6.0.0';
+const VERSION = '6.1.0';
 const CACHE = 'gp-' + VERSION;
 const FONTS = 'gp-fonts';
 const SHELL = [
   '/', '/app.css', '/manifest.webmanifest',
-  '/js/app.js', '/js/api.js', '/js/avatar.js', '/js/categories.js', '/js/chrome.js', '/js/compose.js', '/js/core.js', '/js/ctx.js', '/js/dates.js', '/js/icons.js', '/js/jobs.js', '/js/move.js', '/js/pages.js',
-  '/js/parse.js', '/js/pickers.js', '/js/places.js', '/js/plan.js', '/js/prayer.js', '/js/prayerview.js', '/js/store.js', '/js/ui.js', '/js/version.js', '/js/voice.js',
+  '/js/app.js', '/js/api.js', '/js/assist.js', '/js/assistview.js', '/js/avatar.js', '/js/categories.js', '/js/chrome.js', '/js/compose.js', '/js/core.js', '/js/ctx.js', '/js/dates.js', '/js/icons.js', '/js/jobs.js', '/js/move.js', '/js/pages.js',
+  '/js/parse.js', '/js/pickers.js', '/js/places.js', '/js/plan.js', '/js/prayer.js', '/js/prayerview.js', '/js/store.js', '/js/sureler.js', '/js/ui.js', '/js/verseview.js', '/js/version.js', '/js/voice.js',
   '/icons/icon-192.png', '/icons/apple-touch-icon.png',
 ];
 

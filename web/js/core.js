@@ -3,10 +3,12 @@
 import { TZ_DEFAULT, DAY_NAMES, isDate, isTime, dayAdd, weekday, daysBetween, mondayOf, monthDays, addMonths, monthsBetween, monthSuffix, dayLabel, dayAt, hmAt, zonedMs } from './dates.js';
 import { movedTo } from './jobs.js';
 import { cleanPrayer } from './prayer.js';
+import { cleanAssist } from './assist.js';
 
 export * from './dates.js';
 export * from './jobs.js';
 export * from './prayer.js';
+export * from './assist.js';
 
 export const COLORS = ['yesil', 'indigo', 'mor', 'mavi', 'gunbatimi'];
 export const MODES = ['light', 'dark', 'system'];
@@ -131,7 +133,7 @@ export const nagShort = n => (n ? `${n.every % 1440 === 0 ? n.every / 1440 + ' g
 // [0, 10, 15, 60, 10080, "M1"] → "Vaktinde · 10, 15 dk · 1 saat · 1 hafta · 1 ay önce"
 export function remindersLabel(list, allDay = false) {
   if (!list) return '';
-  if (!list.length) return 'Hatırlatma yok';
+  if (!list.length) return 'Hatırlatma Yok';
   const g = { sn: [], dk: [], mixed: [], saat: [], gün: [], hafta: [], ay: [], yıl: [], mixedMonth: [] };
   let zero = false;
   for (const v of [...list].sort((a, b) => remMinutes(a) - remMinutes(b))) {
@@ -162,18 +164,18 @@ export function remindersLabel(list, allDay = false) {
 export function repeatLabel(item) {
   const n = item.interval || 1;
   switch (item.repeat) {
-    case 'daily': return n === 1 ? 'Her gün' : `${n} günde bir`;
-    case 'yearly': return n === 1 ? 'Her yıl' : `${n} yılda bir`;
+    case 'daily': return n === 1 ? 'Her Gün' : `${n} Günde Bir`;
+    case 'yearly': return n === 1 ? 'Her Yıl' : `${n} Yılda Bir`;
     case 'monthly': {
       const d = item.monthDay || +item.date.slice(8, 10);
-      return n === 1 ? `Her ayın ${d}'${monthSuffix(d)}` : `${n} ayda bir, ayın ${d}'${monthSuffix(d)}`;
+      return n === 1 ? `Her Ayın ${d}'${monthSuffix(d)}` : `${n} Ayda Bir, Ayın ${d}'${monthSuffix(d)}`;
     }
     case 'weekly': {
       const d = [...item.weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-      if (n > 1) return `${n} haftada bir ${d.map(x => DAY_NAMES[x]).join(', ')}`;
-      if (d.length === 7) return 'Her gün';
-      if (d.length === 5 && d.join() === '1,2,3,4,5') return 'Hafta içi her gün';
-      if (d.length === 2 && d.join() === '6,0') return 'Hafta sonları';
+      if (n > 1) return `${n} Haftada Bir ${d.map(x => DAY_NAMES[x]).join(', ')}`;
+      if (d.length === 7) return 'Her Gün';
+      if (d.length === 5 && d.join() === '1,2,3,4,5') return 'Hafta İçi Her Gün';
+      if (d.length === 2 && d.join() === '6,0') return 'Hafta Sonları';
       return 'Her ' + d.map(x => DAY_NAMES[x]).join(', ');
     }
     default: return '';
@@ -273,6 +275,7 @@ export function cleanPrefs(raw = {}) {
     reviewDay: Number.isInteger(raw.reviewDay) && raw.reviewDay >= 0 && raw.reviewDay <= 6 ? raw.reviewDay : 0,
     showDone: raw.showDone === true,
     prayer: cleanPrayer(raw.prayer),
+    assist: cleanAssist(raw.assist),
     color: COLORS.includes(raw.color) ? raw.color : (LEGACY[raw.theme]?.[0] || 'yesil'),
     mode: MODES.includes(raw.mode) ? raw.mode : (LEGACY[raw.theme]?.[1] || 'light'),
   };

@@ -2,16 +2,17 @@
 // Vakitler plan değildir; plan listelerine, sabah özetine ve yedekteki planlara girmez.
 import { MINUTE, dayAdd, dayAt, zonedMs } from './dates.js';
 import { findPlace } from './places.js';
+import { SURELER, sureOf } from './sureler.js';
 
 export const PRAYER_TZ = 'Europe/Istanbul';
 // Sıra, Diyanet'in günlük altı vaktiyle aynıdır.
 export const VAKITS = [
-  { key: 'imsak', name: 'İmsak', to: 'İmsaka', entered: 'İmsak vakti girdi', emoji: '🌌', glyph: 'vImsak', color: '#4c5fd5' },
-  { key: 'gunes', name: 'Güneş', to: 'Güneşin doğmasına', entered: 'Güneş doğdu', emoji: '🌅', glyph: 'vGunes', color: '#f08c00' },
-  { key: 'ogle', name: 'Öğle', to: 'Öğleye', entered: 'Öğle vakti girdi', emoji: '☀️', glyph: 'vOgle', color: '#e0a100' },
-  { key: 'ikindi', name: 'İkindi', to: 'İkindiye', entered: 'İkindi vakti girdi', emoji: '🌤', glyph: 'vIkindi', color: '#ee6c2b' },
-  { key: 'aksam', name: 'Akşam', to: 'Akşama', entered: 'Akşam vakti girdi', emoji: '🌇', glyph: 'vAksam', color: '#d6457a' },
-  { key: 'yatsi', name: 'Yatsı', to: 'Yatsıya', entered: 'Yatsı vakti girdi', emoji: '🌙', glyph: 'vYatsi', color: '#6a4bc4' },
+  { key: 'imsak', name: 'İmsak', to: 'İmsaka', entered: 'İmsak Vakti Girdi', emoji: '🌌', glyph: 'vImsak', color: '#4c5fd5' },
+  { key: 'gunes', name: 'Güneş', to: 'Güneşin Doğmasına', entered: 'Güneş Doğdu', emoji: '🌅', glyph: 'vGunes', color: '#f08c00' },
+  { key: 'ogle', name: 'Öğle', to: 'Öğleye', entered: 'Öğle Vakti Girdi', emoji: '☀️', glyph: 'vOgle', color: '#e0a100' },
+  { key: 'ikindi', name: 'İkindi', to: 'İkindiye', entered: 'İkindi Vakti Girdi', emoji: '🌤', glyph: 'vIkindi', color: '#ee6c2b' },
+  { key: 'aksam', name: 'Akşam', to: 'Akşama', entered: 'Akşam Vakti Girdi', emoji: '🌇', glyph: 'vAksam', color: '#d6457a' },
+  { key: 'yatsi', name: 'Yatsı', to: 'Yatsıya', entered: 'Yatsı Vakti Girdi', emoji: '🌙', glyph: 'vYatsi', color: '#6a4bc4' },
 ];
 export const vakitOf = key => VAKITS.find(v => v.key === key);
 export const PRAYER_REMS = [0, 5, 10, 15, 30, 45, 60];
@@ -31,8 +32,21 @@ export function cleanPrayer(raw) {
     const v = p.vakits?.[key];
     vakits[key] = { on: typeof v?.on === 'boolean' ? v.on : key !== 'gunes', rem: cleanPrayerRems(v?.rem), ayet: v?.ayet === true };
   }
-  return { on: p.on === true, il: place?.il || '', ilce: place?.ilce || '', vakits };
+  return { on: p.on === true, il: place?.il || '', ilce: place?.ilce || '', vakits, verse: cleanVerse(p.verse) };
 }
+// Ayetin görünüşü. sureler boşsa seçme ayetler karışık gelir; doluysa o sureler baştan sona sırayla gelir.
+export const VERSE_COUNTS = [1, 3, 5, 10], SURE_MAX = 10;
+export function cleanVerse(raw) {
+  const v = raw && typeof raw === 'object' ? raw : {};
+  const okunus = v.okunus !== false, meal = v.meal !== false, arapca = v.arapca === true, any = okunus || meal || arapca;
+  return {
+    okunus: okunus || !any, meal: meal || !any, arapca,
+    duzen: v.duzen === 'toplu' ? 'toplu' : 'ayet',
+    sureler: [...new Set((Array.isArray(v.sureler) ? v.sureler : []).filter(n => Number.isInteger(n) && sureOf(n)))].slice(0, SURE_MAX),
+    adet: VERSE_COUNTS.includes(v.adet) ? v.adet : 3,
+  };
+}
+export { SURELER, sureOf };
 // Hatırlatmanın çalışacağı yer; kapalıysa ya da yer seçilmediyse null
 export const prayerPlace = p => (p?.on ? findPlace(p.il, p.ilce) : null);
 export const wantsVerse = p => Boolean(prayerPlace(p)) && VAKITS.some(v => p.vakits[v.key].on && p.vakits[v.key].ayet);

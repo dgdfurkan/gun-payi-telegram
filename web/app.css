@@ -665,6 +665,55 @@ html.sheet-open #toast { bottom: calc(var(--safe-b) + 18px); }
 .vk-pick .cell-value.ask { color: var(--accent); }
 .vk-pick.dis { opacity: .45; }
 
+/* ---------- Ayet Ayarları ---------- */
+.vp { padding: 16px 18px; border-radius: 22px; background: color-mix(in srgb, var(--pc) 8%, var(--card)); box-shadow: var(--card-shadow); font-size: 14px; line-height: 1.5; }
+.vp-h { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 800; color: var(--accent); }
+.vp-h .i { width: 17px; height: 17px; }
+.vp-part { margin-top: 11px; }
+.vp p { margin: 0; font-weight: 600; }
+.vp p b { font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.vp p.tr { font-style: italic; font-weight: 500; color: var(--label-2); }
+.vp p.ar { font-size: 18px; line-height: 1.75; font-weight: 500; }
+.vp h4 { margin: 0 0 2px; font-size: 13px; font-weight: 800; }
+.vs-seg { --n: 2; }
+.vs-seg button { height: 36px; }
+#vs-order { margin-top: -4px; }
+.vs-n { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 800; }
+.vs-x { width: 44px; height: 44px; margin: -6px -12px -6px 0; flex: none; display: grid; place-items: center; color: var(--label-3); }
+.vs-x .i { width: 18px; height: 18px; }
+#vs-next .chip { flex: none; background: var(--s-low); box-shadow: none; }
+
+/* ---------- Akıllı Takip ---------- */
+.as-flow { padding: 18px 18px 16px; border-radius: 22px; background: var(--card); box-shadow: var(--card-shadow); }
+.as-flow > div { position: relative; display: flex; align-items: center; gap: 12px; }
+.as-flow > div + div { margin-top: 18px; }
+.as-flow > div + div::before { content: ""; position: absolute; left: 20px; top: -16px; height: 14px; border-left: 2px dotted color-mix(in srgb, var(--accent) 45%, transparent); }
+.as-flow b { display: block; font-size: 15px; font-weight: 700; }
+.as-flow small { display: block; font-size: 12px; font-weight: 500; color: var(--label-3); }
+.as-flow p { margin: 16px 0 0; font-size: 13px; line-height: 1.5; color: var(--label-2); }
+.as-row .tile { width: 36px; height: 36px; border-radius: 12px; }
+.as-row .tile .i { width: 18px; height: 18px; }
+.as-row .cell-label { font-size: 14px; line-height: 1.35; }
+.as-row + .as-row::before { left: 64px; }
+.as-more { justify-content: center; color: var(--accent); font-size: 14px; font-weight: 700; }
+.as-empty { display: grid; justify-items: center; padding: 20px 20px 18px; text-align: center; }
+.as-empty > .i { width: 28px; height: 28px; margin-bottom: 8px; color: var(--accent); }
+.as-empty b { font-size: 15px; }
+.as-empty p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--label-2); }
+.as-load { min-height: 96px; }
+.as-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 12px 0; }
+.as-two button { display: grid; justify-items: center; align-content: center; min-height: 80px; padding: 8px 6px; border-radius: 16px; background: var(--s-low); color: var(--label-2); transition: background .2s, color .2s, box-shadow .2s; }
+.as-two button[aria-pressed=true] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
+.as-two small { font-size: 12px; font-weight: 700; }
+.as-two b { font-size: 22px; font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums; color: var(--label); }
+.as-two i { font-size: 11px; font-style: normal; font-weight: 600; }
+.as-two i:empty { display: none; }
+.as-wheel { padding: 4px 12px 10px; }
+.wdays button:disabled { opacity: 1; }
+.group > .pad { padding: 14px; }
+.group > .pad + .cell { border-top: 1px solid var(--sep); }
+[data-theme="dark"] :is(.as-row .tile, .as-flow .tile) { color: color-mix(in srgb, var(--c) 68%, #fff); }
+
 /* 320 pt: iPhone SE 1 ya da SE 2'de Ekran Yakınlaştırma */
 @media (max-width: 359px) {
   .strip { min-width: 0; grid-template-columns: repeat(7, minmax(0, 1fr)); }

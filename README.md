@@ -4,7 +4,8 @@ iPhone'da uygulama gibi çalışan kişisel ajanda (PWA). Gününü planla, söy
 
 - **Söyle, eklensin:** "Her cuma 12'de babaannemi ara, 10 ve 15 dk önce hatırlat" yazman ya da söylemen yeter. Gün, saat, tekrar ve hatırlatma cümleden çıkarılır, kaydetmeden önce dokunup düzeltilebilir.
 - **Telegram hatırlatması:** Uygulama kapalıyken de gelir, Mi Band gibi saatlere Telegram bildirimi olarak ulaşır. Bota yazarak ya da sesli mesajla da plan eklenir.
-- **Namaz vakitleri (isteğe bağlı):** İlini ve ilçeni seç, her vakit için girince ya da kaç dakika önce hatırlatacağını belirle. İstersen yanında besmeleyle başlayan bir ayet, Arapçası ve Türkçe mealiyle gelir.
+- **Akıllı Takip:** "Çamaşırları makineden al" işini bitirince biraz sonra "Çamaşırları astın mı?" diye sorar; Evet dersen kuruyunca katlamayı kendisi hatırlatır. Düzenli yaptığın işleri ve kendi sıranı zamanla öğrenir, çalışma ve uyku saatine denk getirmez.
+- **Namaz vakitleri (isteğe bağlı):** İlini ve ilçeni seç, her vakit için girince ya da kaç dakika önce hatırlatacağını belirle. İstersen yanında besmeleyle başlayan ayetler gelir: okunuşu ve Türkçesi, numaralı. Kendi surelerini seçersen sırayla ilerler.
 - **Zamanı sana bırak:** "Kedinin kumunu değiştir, bu hafta hatırlat" dersen sakin bir gün ve boş bir saat seçilir, iş ayrıca notlara yazılır.
 - **Ana ekran widget'ı:** iOS Kısayollar widget'ıyla uygulamayı açmadan sesle ekleme.
 - **Veriler telefonda:** Hesap yok. Sunucuya yalnız hatırlatma için planların kopyası gider.
@@ -17,15 +18,15 @@ Uygulama ve API aynı Cloudflare Worker'da, aynı adreste çalışır: <https://
 2. Cloudflare → **Workers & Pages → gun-payi-telegram → Settings → Variables and Secrets → Add**: tür **Secret**, ad `BOT_TOKEN`, değer bot tokenı. Kaydet.
 3. Yayın: `main`'e push'tan sonra `npx wrangler deploy` (Cloudflare push'ta kendiliğinden derlemiyor).
 
-Webhook, bot komutları ve Workers AI ayrıca ayar istemez. Webhook ilk "Telegram'a bağlan" dokunuşunda kendiliğinden kurulur.
+Webhook, bot komutları ve Workers AI ayrıca ayar istemez. Webhook ilk "Telegram'a Bağlan" dokunuşunda kendiliğinden kurulur.
 
 ## Telefonda
 
-1. Eski uygulamada **Ayarlar → Yedeği kopyala**.
+1. Eski uygulamada **Ayarlar → Yedeği Kopyala**.
 2. Safari'de yukarıdaki adresi aç → **Paylaş → Ana Ekrana Ekle**.
-3. Yeni uygulamada **Eski uygulamadan yedeğim var** → yapıştır.
-4. **Telegram'a bağlan** → Telegram açılır → **Başlat**. Token ya da ID girilmez.
-5. İstersen **Ayarlar → Ana ekran widget'ı** adımlarıyla sesli ekleme kısayolunu kur.
+3. Yeni uygulamada **Eski Uygulamadan Yedeğim Var** → yapıştır.
+4. **Telegram'a Bağlan** → Telegram açılır → **Başlat**. Token ya da ID girilmez.
+5. İstersen **Ayarlar → Ana Ekrandan Ekle** adımlarıyla sesli ekleme kısayolunu kur.
 
 ## Geliştirme
 

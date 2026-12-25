@@ -27,7 +27,7 @@ export function shiftMonth(month, n) {
 }
 export function quickDays(sel, today) {
   const sat = dayAdd(today, (6 - weekday(today) + 7) % 7 || 7);
-  const opts = [['Bugün', today], ['Yarın', dayAdd(today, 1)], ['Hafta sonu', sat], ['Gelecek hafta', dayAdd(mondayOf(today), 7)]];
+  const opts = [['Bugün', today], ['Yarın', dayAdd(today, 1)], ['Hafta Sonu', sat], ['Gelecek hafta', dayAdd(mondayOf(today), 7)]];
   return opts.map(([l, d]) => `<button type="button" class="chip ${sel === d ? 'on' : ''}" data-date="${d}">${l}</button>`).join('');
 }
 
@@ -132,8 +132,8 @@ export function bindHold() {
 }
 
 // ---------- Hatırlatma ----------
-const REM_PRESETS = [[0, 'Vaktinde'], [1, '1 dk'], [5, '5 dk'], [10, '10 dk'], [15, '15 dk'], [30, '30 dk'], [60, '1 saat'], [120, '2 saat'], [1440, '1 gün'], [4320, '3 gün'], [10080, '1 hafta'], ['M1', '1 ay']];
-const DAY_PRESETS = [[0, 'Aynı gün'], [1440, '1 gün'], [4320, '3 gün'], [10080, '1 hafta'], [20160, '2 hafta'], ['M1', '1 ay'], ['M2', '2 ay'], ['M12', '1 yıl']];
+const REM_PRESETS = [[0, 'Vaktinde'], [1, '1 dk'], [5, '5 dk'], [10, '10 dk'], [15, '15 dk'], [30, '30 dk'], [60, '1 Saat'], [120, '2 Saat'], [1440, '1 Gün'], [4320, '3 Gün'], [10080, '1 Hafta'], ['M1', '1 Ay']];
+const DAY_PRESETS = [[0, 'Aynı Gün'], [1440, '1 Gün'], [4320, '3 Gün'], [10080, '1 Hafta'], [20160, '2 Hafta'], ['M1', '1 Ay'], ['M2', '2 Ay'], ['M12', '1 Yıl']];
 const UNITS = { dk: 1, sa: 60, gün: 1440 };
 export function reminderHTML(list, { allDay = false, at = '' } = {}) {
   const base = allDay ? DAY_PRESETS : REM_PRESETS, known = base.map(([v]) => v);
@@ -186,7 +186,7 @@ export function nagHTML(nag) {
   const evs = NAG_EVERY.some(([v]) => v === ev) ? NAG_EVERY : [...NAG_EVERY, [ev, durationLabel(ev)]];
   const tms = NAG_TIMES.includes(tm) ? NAG_TIMES : [...NAG_TIMES, tm].sort((a, b) => a - b);
   const u = ev && ev % 1440 === 0 ? 'gün' : ev && ev % 60 === 0 ? 'sa' : 'dk';
-  return `<div class="pk-sub nag-h">${icon('again')}Tamamlanmazsa tekrar hatırlat</div>
+  return `<div class="pk-sub nag-h">${icon('again')}Tamamlanmazsa Tekrar Hatırlat</div>
     <div class="picker-row">${evs.map(([v, l]) => chip('nag-every', v, l, ev === v)).join('')}</div>
     ${ev ? `<div class="picker-row">${tms.map(n => chip('nag-times', n, n + ' kez', tm === n)).join('')}</div>
     <div class="rem-custom" data-u="${u}"><span class="rc-l">Özel</span>
@@ -207,13 +207,13 @@ export function applyNag(nag, btn) {
 export const isNagButton = b => 'nagEvery' in b.dataset || 'nagTimes' in b.dataset || 'nagSet' in b.dataset;
 
 // ---------- Ertele ----------
-export const SNOOZE_PRESETS = [[10, '10 dk'], [20, '20 dk'], [30, '30 dk'], [60, '1 saat'], [120, '2 saat'], [1440, 'Yarın']];
+export const SNOOZE_PRESETS = [[10, '10 dk'], [20, '20 dk'], [30, '30 dk'], [60, '1 Saat'], [120, '2 Saat'], [1440, 'Yarın']];
 export function snoozeHTML(active, typed = '') {
   return `<div class="picker-row snz">${SNOOZE_PRESETS.map(([v, l]) => `<button type="button" class="chip" data-sz="${v}">${l}</button>`).join('')}</div>
     <div class="snz-field"><input type="text" data-szv value="${esc(typed)}" placeholder="Süre yaz: 45 dk, 3 saat, 1 gün" aria-label="Erteleme süresi" autocomplete="off" autocapitalize="off" enterkeyhint="done">
       <button type="button" class="rc-add" data-sz="typed" disabled>Ertele</button></div>
     <p class="snz-when" aria-live="polite">Şu andan itibaren sayılır.</p>
-    ${active ? '<button type="button" class="chip snz-clear" data-sz="clear">Ertelemeyi kaldır</button>' : ''}`;
+    ${active ? '<button type="button" class="chip snz-clear" data-sz="clear">Ertelemeyi Kaldır</button>' : ''}`;
 }
 export function paintSnooze(input, until, tz, today) {
   const root = input.closest('.exp');
@@ -227,7 +227,7 @@ export function paintSnooze(input, until, tz, today) {
 export function repeatHTML(it) {
   const cur = it.repeat === 'weekly' ? (it.weekdays.join() === '1,2,3,4,5' ? 'weekdays' : it.weekdays.join() === '6,0' ? 'weekend' : 'weekly') : it.repeat;
   const c = (v, l) => `<button type="button" class="chip ${cur === v ? 'on' : ''}" data-rep="${v}">${l}</button>`;
-  let html = `<div class="picker-row">${c('none', 'Tekrar yok')}${c('daily', 'Her gün')}${c('weekdays', 'Hafta içi')}${c('weekend', 'Hafta sonu')}${c('weekly', 'Haftalık')}${c('monthly', 'Aylık')}${c('yearly', 'Yıllık')}</div>`;
+  let html = `<div class="picker-row">${c('none', 'Tekrar Yok')}${c('daily', 'Her Gün')}${c('weekdays', 'Hafta İçi')}${c('weekend', 'Hafta Sonu')}${c('weekly', 'Haftalık')}${c('monthly', 'Aylık')}${c('yearly', 'Yıllık')}</div>`;
   if (it.repeat === 'weekly') html += `<div class="wdays">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button type="button" data-wday="${d}" aria-pressed="${it.weekdays.includes(d)}">${DAY_SHORT[d]}</button>`).join('')}</div>`;
   if (it.repeat !== 'none') html += intervalHTML(it.interval || 1, { daily: 'günde', weekly: 'haftada', monthly: 'ayda', yearly: 'yılda' }[it.repeat]);
   return html;

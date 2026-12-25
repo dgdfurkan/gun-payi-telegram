@@ -6,12 +6,16 @@
 | --- | --- |
 | `web/index.html`, `app.css` | Uygulama kabuğu, iOS hissi veren tasarım sistemi (açık/koyu tema) |
 | `web/js/core.js` | **Ortak:** plan modeli, tekrar, etiketler, doğrulama; `dates`, `jobs` ve `prayer` modüllerini yeniden dışa aktarır |
+| `web/js/assist.js` | **Ortak:** Akıllı Takip ayarının temizlenmesi (`prefs.assist`) |
+| `web/js/sureler.js` | **Ortak:** 114 surenin adı ve ayet sayısı |
 | `web/js/dates.js` | **Ortak:** tarih, saat dilimi, takvim ayı ilkelleri (bağımlılıksız) |
 | `web/js/prayer.js` | **Ortak:** namaz vakitleri: ayar temizleme, etiketler, sıradaki vakit, hatırlatma işleri |
 | `web/js/places.js` | **Ortak:** 81 il, 973 ilçe ve Diyanet yer numaraları (üretilmiş dosya) |
 | `web/js/jobs.js` | **Ortak:** hatırlatma zamanlaması (plan, tekrar, erteleme) tek yerde |
 | `web/js/move.js` | Açılış ekranını yenileme: veriyi eski simgeden yenisine kayıpsız taşıma |
 | `web/js/prayerview.js` | Namaz vakitleri sayfası: yer, günün vakitleri, vakit başına süre ve ayet |
+| `web/js/verseview.js` | Ayet Ayarları sayfası: önizleme, yazı türleri, düzen, sure seçimi, sıradaki |
+| `web/js/assistview.js` | Akıllı Takip sayfası: sıradakiler, öğrenilenler, çalışma ve uyku saatleri |
 | `web/js/parse.js` | **Ortak:** Türkçe doğal dil çözümleyici (kural tabanlı) |
 | `web/js/store.js` | IndexedDB durumu, sunucu olaylarını uygulama, yedek (eski schema 1 dahil) |
 | `web/js/api.js` | Telegram bağlantısı, senkron, test/duraklat |
@@ -29,6 +33,9 @@
 | `worker/hub.js` | Durable Object `ReminderHub`: `meta` (bağlantı kodları, bot) ve `chat:<id>` (plan aynası, olaylar, alarm) |
 | `worker/install.js` | `GET /api/kur`: önbelleksiz, betiksiz Ana Ekrana Ekle sayfası |
 | `worker/vakit.js`, `ayet.js` | Diyanet vakitleri (iki kaynak) ve ayet servisi; dışarıya yalnız yer/ayet numarası gider |
+| `worker/steps.js` | Ev işi bilgisi (hangi işin devamı ne, ne zaman), aynı işi tanıma, evet/hayır anlama |
+| `worker/brain.js` | Akıllı Takip'in hesabı: geçmiş, sıra ve düzen bulma, uygun saat. Ağ ve Telegram bilmez |
+| `worker/follow.js` | Akıllı Takip'in Telegram tarafı; `ReminderHub.prototype`'a eklenir |
 | `worker/telegram.js`, `ai.js` | Bot API ve mesaj biçimleri; Workers AI (Whisper, yedek çözümleme) |
 | `wrangler.jsonc` | Üretim: assets + DO + AI + rate limit. `wrangler.dev.jsonc` yerel (AI'sız) |
 
@@ -46,12 +53,13 @@ IndexedDB `gun-payi` v1, store `local`, anahtar `state`:
 - **Namaz vakitleri:** `prefs.prayer {on, il, ilce, vakits{imsak|gunes|ogle|ikindi|aksam|yatsi: {on, rem[dk], ayet}}}`. Vakit saatleri telefonda `localStorage['gp-vakit']` (çevrimdışı gösterim), yedeğe girmez.
 - **Eski faturalar:** 6.0 ile plandan kalkar; `old-bills` ve `photo:*` anahtarlarında 30 gün durur, sonra silinir.
 - Tekrarlayan planda tek günlük değişiklik `exceptions` içinde tutulur. Bitiş saati başlangıçtan küçükse ertesi güne taşar (16:00–01:00 vardiya).
-- `prefs`: `name, timeZone, reminderDefaults, allDayTime, plannerMode, digest{on,time}, reviewDay, color, mode, prayer`.
+- `prefs`: `name, timeZone, reminderDefaults, allDayTime, plannerMode, digest{on,time}, reviewDay, color, mode, prayer, assist`.
+- **Akıllı Takip ayarı:** `prefs.assist {on, work: {<gün 0-6>: {from, to}} | null, awake: {from, to} | null}`; her günün çalışma saati ayrıdır, olmayan gün izindir. `awake: null` saatleri kendisi bulsun demektir. Ayet ayarı `prefs.prayer.verse {okunus, meal, arapca, duzen: ayet|toplu, sureler, adet}`.
 - Telegram bağlantı anahtarı `localStorage['gp-link']` içindedir, yedeğe girmez.
 
 ## Senkron protokolü
 
-1. Uygulama `POST /api/sync {proto: 5, cursor, items, prefs}` gönderir. `proto` göndermeyen çok eski önbellek 5.7 alanlarını, 5'ten küçük olan namaz vakti ayarını silerdi; böyle bir durumda istek reddedilir ve "Gün Payı güncellendi" uyarısı çıkar. Gelen faturalar yok sayılır.
+1. Uygulama `POST /api/sync {proto: 6, cursor, items, prefs}` gönderir. `proto` göndermeyen çok eski önbellek 5.7 alanlarını, 5'ten küçük olan namaz vakti ayarını silerdi; böyle bir durumda istek reddedilir (`proto: 5` kabul edilir, sunucudaki `assist` ve `prayer.verse` korunur) ve "Gün Payı güncellendi" uyarısı çıkar. Gelen faturalar yok sayılır.
 2. Sunucuda `cursor`'dan yeni olay varsa (Telegram/Kısayol ekledi, tamamlandı…) yalnız olayları döner; uygulama uygular, cursor'u ilerletir, tekrar gönderir.
 3. Olay kalmayınca sunucu plan aynasını değiştirir, alarmı yeniden kurar.
 
@@ -76,7 +84,16 @@ Senkron yalnız açılışta, değişiklikten 1,5 sn sonra ve uygulama öne geli
 
 - Ayar senkronla gider (`prefs.prayer`). `chat:<id>` örneği vakitleri `vakit:<yer>` adlı ortak örnekten alır; o da kaynağa haftada bir gider, bozuk satırı (altı artan saat değilse) atar, eski veriyi yedek tutar.
 - `prayerJobs` gönderilecek işleri üretir (`v:<gün>:<vakit>:<dk>`), alarm planlarla aynı alarmdır. Planlardan tamamen ayrıdır: günlük listeye, özete ve sıradaki planlara karışmaz.
-- Ayet, vaktin son hatırlatmasıyla gelir. Altı ayet önceden çekilir (`s.ayet.ready`); eksikse yalnız o mesaj ayetsiz gider.
+- Ayet, vaktin son hatırlatmasıyla gelir. Sıradakiler önceden çekilir (`s.ayet.ready`); eksikse yalnız o mesaj ayetsiz gider. Sure seçiliyse kaldığı ayetten sürer, sure bitince sıradakine geçer. 4096 sınırını aşan metin birden çok mesaja bölünür.
+
+## Akıllı Takip
+
+- Durum `s.brain` içindedir (`KEYS`), sunucudaki o sohbete aittir; `/api/unlink` ve "Öğrendiklerini Unut" siler.
+- **Tamamlandı** (düğme, uygulama, `/tamam`, "yaptım" yazmak) `learnDone`'a düşer. Devam sırası: kullanıcının kendi sırası (`sequenceOf`, en az 2 kez), bilinen adım (`steps.js`), en son AI (`aiNext`, yalnız iş başlığı gider, sonuç saklanır).
+- `mode: 'ask'` soru sorar (`q:<id>:<işlem>` düğmeleri), `mode: 'plan'` işi kendisi ekler. Sorular planlarla aynı alarmdadır.
+- Zaman `timing`: `ask` işte ve uykuda sormaz, iş bitince ya da sabah sorar; 20 saatten çok gecikecekse hiç sormaz. `plan(ms, rest)` işe, uykuya, geç saate denk geleni sabaha atar; bir gün ve sonrasına kalan işte (`rest`) akşam da sayılmaz.
+- Düzen `habitsOf`: aynı haftanın günü iki ayrı haftada ya da eşit aralıkla; saatler 120 dakikadan çok dağılmışsa düzen sayılmaz.
+- Sınırlar: günde 10 soru, 60 AI çağrısı; üst üste 3 kez yanıtsız kalan ya da kapatılan soru bir daha sorulmaz; yanıtsız soru 20 saat sonra sohbetten kalkar.
 
 ## API
 
@@ -91,6 +108,8 @@ Senkron yalnız açılışta, değişiklikten 1,5 sn sonra ve uygulama öne geli
 | `POST /api/test {delay}` | Bearer | anlık ya da 60 sn sonra deneme |
 | `GET /api/vakit?yer=<numara>` | yok (rate limit) | listedeki yerin günlük vakitleri |
 | `POST /api/vakit-test {key}` | Bearer | seçilen vaktin deneme mesajı |
+| `POST /api/ayet` | Bearer | sıradaki ayet; baştan başlatma |
+| `POST /api/akil` | Bearer | Akıllı Takip'in gördüğü; aç/kapat, soruyu kaldır, unut |
 | `POST /api/quick` | Bearer | Kısayollar: metin → plan, düz metin yanıt |
 | `POST /api/parse` | Bearer | uygulamanın AI yedeği |
 | `POST /api/pause`, `/api/unlink` | Bearer | duraklat; bağlantıyı kes (son cihazsa sunucu verisi silinir) |

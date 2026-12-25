@@ -78,7 +78,7 @@ async function webhook(req, env) {
     const start = /^\/start(?:@\w+)?\s+([A-Za-z0-9]{6,64})$/.exec((msg?.text || '').trim());
     if (start) {
       const claim = await hub(env, 'meta').linkClaim(start[1], { id: chat.id, first_name: from?.first_name || '' });
-      if (!claim) await send(env, chat.id, "Bu bağlantının süresi dolmuş. Uygulamada yeniden <b>Telegram'a bağlan</b>'a dokun.");
+      if (!claim) await send(env, chat.id, "Bu bağlantının süresi dolmuş. Uygulamada yeniden <b>Telegram'a Bağlan</b>'a dokun.");
       else await hub(env, 'chat:' + chat.id).link(claim.h, { id: chat.id, first_name: from?.first_name || '', username: from?.username || '' });
     } else {
       await hub(env, 'chat:' + chat.id).telegram(update);

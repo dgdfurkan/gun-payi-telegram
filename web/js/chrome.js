@@ -6,7 +6,7 @@ import { avatarHTML } from './avatar.js';
 
 export function greeting() {
   const h = clockAt(Date.now(), tz()).minutes / 60;
-  return h < 5 ? 'İyi geceler' : h < 12 ? 'Günaydın' : h < 18 ? 'İyi günler' : 'İyi akşamlar';
+  return h < 5 ? 'İyi Geceler' : h < 12 ? 'Günaydın' : h < 18 ? 'İyi Günler' : 'İyi Akşamlar';
 }
 // "2 plan" → "2 Plan", "bu ay 7 plan" → "Bu Ay 7 Plan"
 export const titleCase = s => String(s).replace(/(^|[\s·/(-])(\p{Ll})/gu, (m, a, b) => a + b.toLocaleUpperCase('tr'));

@@ -99,25 +99,25 @@ function paintWelcome() {
     welcomeEl.innerHTML = `${!standalone() && isIOS() ? `<div class="install-tip">${icon('share')}<span>Uygulama gibi açılması için Safari’de <b>Paylaş</b> → <b>Ana Ekrana Ekle</b>.</span></div>` : ''}
       <img class="logo" src="/icons/icon-192.png" alt="" width="84" height="84">
       <h1>Gün Payı</h1><p>Gününü planla. Söyle, eklensin. Saatinde Telegram’dan hatırlatsın.</p>
-      <div class="feat">${icon('mic')}<div><b>Söyle, eklensin</b><span>“Her cuma 12’de babaannemi ara” yeter.</span></div></div>
-      <div class="feat">${icon('tg')}<div><b>Telegram’dan hatırlatma</b><span>Uygulama kapalıyken de, saatine de gelir.</span></div></div>
-      <div class="feat">${icon('inbox')}<div><b>Veriler telefonunda</b><span>Hesap yok, şifre yok.</span></div></div>
+      <div class="feat">${icon('mic')}<div><b>Söyle, Eklensin</b><span>“Her cuma 12’de babaannemi ara” yeter.</span></div></div>
+      <div class="feat">${icon('tg')}<div><b>Telegram’dan Hatırlatma</b><span>Uygulama kapalıyken de, saatine de gelir.</span></div></div>
+      <div class="feat">${icon('inbox')}<div><b>Veriler Telefonunda</b><span>Hesap yok, şifre yok.</span></div></div>
       <div class="grow"></div>
       <input type="text" placeholder="Adın (isteğe bağlı)" data-w="name" enterkeyhint="go" autocomplete="given-name" value="${esc(get().prefs.name)}">
       ${installedApp()
-        ? `<button type="button" class="big-btn" data-act="backup-paste">${icon('copy')}Eski simgeden taşı</button>
-      <button type="button" class="link" data-act="w-next">İlk kez kuruyorum, başla</button>`
+        ? `<button type="button" class="big-btn" data-act="backup-paste">${icon('copy')}Eski Simgeden Taşı</button>
+      <button type="button" class="link" data-act="w-next">İlk Kez Kuruyorum, Başla</button>`
         : `<button type="button" class="big-btn" data-act="w-next">Başla</button>
-      <button type="button" class="link" data-act="backup-paste">Eski uygulamadan yedeğim var</button>`}`;
+      <button type="button" class="link" data-act="backup-paste">Eski Uygulamadan Yedeğim Var</button>`}`;
   } else {
     const { info, err } = linkState();
     welcomeEl.innerHTML = `<div style="font-size:64px;line-height:1;color:#2aabee">${icon('tg').replace('class="i ', 'style="width:72px;height:72px" class="i ')}</div>
       <h1>Hatırlatmalar Telegram’dan</h1><p>Telefon bildirimleri saate gelmeyebilir; Telegram gelir. Telegram açılır, <b>Başlat</b>’a dokunursun, bağlanır.</p>
-      <div class="feat">${icon('bell')}<div><b>Saatinde haber</b><span>10 dk önce, 15 dk önce… sen seç.</span></div></div>
-      <div class="feat">${icon('send')}<div><b>Bota yaz ya da konuş</b><span>Sesli mesajla da plan eklenir.</span></div></div>
+      <div class="feat">${icon('bell')}<div><b>Saatinde Haber</b><span>10 dk önce, 15 dk önce… sen seç.</span></div></div>
+      <div class="feat">${icon('send')}<div><b>Bota Yaz ya da Konuş</b><span>Sesli mesajla da plan eklenir.</span></div></div>
       <div class="grow"></div>
-      ${err ? `<p class="hint err">${esc(err)}</p>` : info ? `<a class="big-btn tg" href="${esc(info.url)}" target="_blank" rel="noopener" data-act="w-tg">${icon('tg')}${api.linking() ? 'Telegram’ı tekrar aç' : 'Telegram’a bağlan'}</a>` : `<button type="button" class="big-btn tg" disabled>${icon('tg')}Hazırlanıyor…</button>`}
-      <button type="button" class="link" data-act="w-done">${api.linking() ? 'Başlat’a dokundum, devam' : 'Şimdilik geç'}</button>`;
+      ${err ? `<p class="hint err">${esc(err)}</p>` : info ? `<a class="big-btn tg" href="${esc(info.url)}" target="_blank" rel="noopener" data-act="w-tg">${icon('tg')}${api.linking() ? 'Telegram’ı Tekrar Aç' : 'Telegram’a Bağlan'}</a>` : `<button type="button" class="big-btn tg" disabled>${icon('tg')}Hazırlanıyor…</button>`}
+      <button type="button" class="link" data-act="w-done">${api.linking() ? 'Başlat’a Dokundum, Devam' : 'Şimdilik Geç'}</button>`;
   }
 }
 function welcome() {

@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **25 Aralık 2026**. Sürüm **6.0.0**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **26 Aralık 2026**. Sürüm **6.1.0**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,15 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 6.1
+
+- **Akıllı Takip** (`worker/steps.js`, `brain.js`, `follow.js`; ekran `assistview.js`): biten işin devamını sorar ya da kendisi planlar, kullanıcının sırasını ve düzenli günlerini öğrenir. Varsayılan açık. Kurallar ve sınırlar ARCHITECTURE.md'de. Çalışma saatleri Ayarlar → Akıllı Takip'ten girilir; plandaki bitiş saatli işler ve "vardiya", "mesai", "işe git" gibi başlıklar da sayılır.
+- **AI modeli:** devam sorusu `@cf/google/gemma-4-26b-a4b-it`, düşünme kapalı, JSON şeması. Yalnız iş başlığı gider. AI yanıt vermezse sistem bilinen adımlarla sürer.
+- **Ayet:** Arap harfleri yerine Türkçe okunuş (`tr.transliteration` → `okunus()`), numaralı ayetler, düzen ve sure seçimi. Meali ortak olan ayetler bölünmez. 6236 ayetin okunuşu ve 114 surenin baştan sona yürüyüşü denendi.
+- **Başlık yazımı:** başlık, satır adı ve düğmelerde her sözcük büyük harfle başlar (ve, ile, ya da, de, dk küçük). Cümle, açıklama, bildirim ve kullanıcının iş adları cümle yazımında kalır. `tests/web.test.mjs` denetler.
+- **`proto` 6:** eski önbellek yeni ayarları silmesin diye. 5 kabul edilir.
+- **Denenmedi:** gerçek Telegram, Mi Band ve iPhone.
 
 ## 6.0
 
@@ -99,7 +108,7 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 
 - **Siyah zeminde logo:** 5.0'ın `splash-750x1334-dark.png` görseliydi. iOS `apple-touch-startup-image`'ı yalnız Ana Ekrana Ekle anında simgenin içine (`<uuid>.webclip/startup.png`) kopyalar; siteyi değiştirmek kurulu simgeyi etkilemez (WebApp.framework kodu ve simülatörde birebir deneyle doğrulandı). 5.7'deki "iOS çiziyor" teşhisi yanlıştı.
 - **Açılış görseli kuralı:** ortasına logo koyma, saydamlık kullanma, boyut tam ekran pikseli olsun. Koyu mod medya sorgusuyla görsel seçtirme: kurulum anındaki mod kalıcı olur.
-- **Yenileme akışı (`web/js/move.js`, `worker/install.js`):** Ayarlar → Açılış ekranını yenile. Veri + bağlantı + fotoğraf + imleç panoya gider; eski kopya `gp-moving` ile donar ve eşitlemez; `/api/kur` Safari'deki eski service worker'ı atlar; yeni simgede "Eski simgeden taşı". Taşımadan simge silinirse yerel veri gider.
+- **Yenileme akışı (`web/js/move.js`, `worker/install.js`):** Ayarlar → Açılış Ekranını Yenile. Veri + bağlantı + fotoğraf + imleç panoya gider; eski kopya `gp-moving` ile donar ve eşitlemez; `/api/kur` Safari'deki eski service worker'ı atlar; yeni simgede "Eski simgeden taşı". Taşımadan simge silinirse yerel veri gider.
 - `x-safari-https` yalnız https içindir; `x-safari-http` yoktur (yerel denemede düğme hata verir).
 - iOS'un kabuk zemini (uygulama tamamen kapalıyken açılıştaki ~0,3 sn) sistem arka planıdır, web'den değiştirilemez. Simülatör açık modda Apple uygulamalarında bile siyah çizer, renk için kanıt sayılmaz.
 - Özel süre: dk / sa / gün; artı eksi birer birer, basılı tutunca hızlanır (`bindHold`). Ay ve hafta hazır çiplerde ve cümlede duruyor.

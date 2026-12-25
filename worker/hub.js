@@ -1,11 +1,12 @@
 // Durable Object. 'meta' örneği bağlantı kodlarını ve bot ayarını, 'chat:<id>' örnekleri
 // her kullanıcının plan aynasını, olay kuyruğunu ve hatırlatma alarmını tutar.
 import { DurableObject } from 'cloudflare:workers';
-import { jobsFor, cleanItem, cleanNag, cleanReminders, cleanPrefs, dayAt, dayAdd, hmAt, whenAt, zonedMs, patchOccurrence, occurrence, statusOf, activeOn, isBill, makeSnooze, snoozeOf, movedTo, readRem, monthRem, MINUTE, MAX_MINUTES, uid, weekday, toMin, fromMin, PRAYER_TZ, prayerPlace, prayerJobs, wantsVerse, dayVakits, nowVakit, daysAhead } from '../web/js/core.js';
+import { jobsFor, cleanItem, cleanNag, cleanReminders, cleanPrefs, dayAt, dayAdd, hmAt, whenAt, zonedMs, patchOccurrence, occurrence, statusOf, activeOn, isBill, makeSnooze, snoozeOf, movedTo, readRem, monthRem, MINUTE, MAX_MINUTES, uid, weekday, toMin, fromMin, PRAYER_TZ, prayerPlace, prayerJobs, wantsVerse, dayVakits, nowVakit, daysAhead, sureOf } from '../web/js/core.js';
 import { parse, toItem, parseDurations, parseClock, parseNag, parseSpan, parseUntil, surpriseNote } from '../web/js/parse.js';
 import { tg, send, buttons, esc, HELP, reminderMessage, nextLine, snoozedMessage, snoozeMenuMessage, reminderButtons, addedMessage, dayList, inboxList, digestMessage, draftView, prayerMessage } from './telegram.js';
 import { fetchDays } from './vakit.js';
-import { fetchVerse, shuffled, verseBlock, VERSES } from './ayet.js';
+import { fetchVerse, fetchChunk, shuffled, verseBlock, verseTitle, packMessages, readRef, VERSES } from './ayet.js';
+import { Follow } from './follow.js';
 import { transcribe, aiParse } from './ai.js';
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -13,7 +14,8 @@ export const sha = async s => hex(await crypto.subtle.digest('SHA-256', new Text
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 const randomCode = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => ABC[x % ABC.length]).join('');
 // Eski önbellekten açılan uygulama tanımadığı alanı aynadan silerdi. Senkron 1 (5.6 öncesi) ertelemeyi
-// ve yeni tekrar türlerini, senkron 4 (5.x) namaz vakti ayarını tanımaz.
+// ve yeni tekrar türlerini, senkron 4 (5.x) namaz vakti ayarını tanımaz. Senkron 5 (6.0) ayet görünüşünü ve
+// Akıllı Takip'i tanımaz; onların sunucudaki hâli korunur.
 const SYNC_PROTO = 5;
 const isNewKind = i => Boolean(i.snooze || i.monthDay || i.interval > 1 || i.repeat === 'yearly'
   || i.reminders?.some(v => monthRem(v) || v > 40320) || i.reminders?.length > 6
@@ -22,8 +24,8 @@ const isNewKind = i => Boolean(i.snooze || i.monthDay || i.interval > 1 || i.rep
 const AWAIT_MS = 15 * MINUTE, LIVE_MS = 48 * 60 * MINUTE;
 export const webhookSecret = async env => (await sha('gp-hook:' + env.BOT_TOKEN)).slice(0, 48);
 
-const KEYS = ['auth', 'profile', 'cal', 'events', 'seq', 'sent', 'snooze', 'paused', 'updates', 'lastList', 'digestDay', 'stat', 'tries', 'drafts', 'msgs', 'snoozeAwait', 'vakit', 'ayet'];
-const EMPTY = () => ({ auth: [], profile: null, cal: { items: [], prefs: cleanPrefs() }, events: [], seq: 0, sent: {}, snooze: [], paused: false, updates: [], lastList: [], digestDay: '', stat: {}, tries: {}, drafts: {}, msgs: {}, snoozeAwait: null, vakit: null, ayet: { left: [], ready: [] } });
+const KEYS = ['auth', 'profile', 'cal', 'events', 'seq', 'sent', 'snooze', 'paused', 'updates', 'lastList', 'digestDay', 'stat', 'tries', 'drafts', 'msgs', 'snoozeAwait', 'vakit', 'ayet', 'brain'];
+const EMPTY = () => ({ auth: [], profile: null, cal: { items: [], prefs: cleanPrefs() }, events: [], seq: 0, sent: {}, snooze: [], paused: false, updates: [], lastList: [], digestDay: '', stat: {}, tries: {}, drafts: {}, msgs: {}, snoozeAwait: null, vakit: null, ayet: { left: [], ready: [] }, brain: null });
 
 export class ReminderHub extends DurableObject {
   constructor(ctx, env) {
@@ -95,6 +97,7 @@ export class ReminderHub extends DurableObject {
     const s = EMPTY();
     for (const k of KEYS) if (got.get(k) !== undefined) s[k] = got.get(k);
     s.cal.prefs = cleanPrefs(s.cal.prefs); // eski sürümün kaydında yeni ayarlar eksik olabilir
+    if (s.ayet.ready.some(v => !v.ayet)) s.ayet.ready = []; // 6.0'ın kayıtlarında okunuş yok
     this.s = s;
     if (s.snooze.some(z => z.itemId)) await this.migrateSnoozes();
     if (s.cal.items.some(isBill) || Object.values(s.drafts).some(d => isBill(d.item)) || s.events.some(e => isBill(e.item))) await this.retireBills();
@@ -152,6 +155,8 @@ export class ReminderHub extends DurableObject {
       case 'test': return this.test(Number(body.delay) || 0);
       case 'quick': return this.quick(String(body.text || ''));
       case 'parse': return this.aiOnly(String(body.text || ''), Number(body.now) || Date.now(), body.tz);
+      case 'akil': return this.assist(body);
+      case 'ayet': return this.verseState(body);
       case 'vakit-test': return this.testPrayer(String(body.key || ''));
       case 'pause': s.paused = Boolean(body.paused); await this.save('paused'); await this.schedule(); return this.status();
       case 'unlink': return this.unlink(h);
@@ -181,11 +186,17 @@ export class ReminderHub extends DurableObject {
     for (const raw of body.items) { try { items.push(cleanItem(raw)); } catch { /* geçersiz kayıt aynaya alınmaz */ } }
     const cleanup = this.finishedPlans(s.cal.items, items);
     const restyle = this.snoozeChanges(s.cal.items, items);
-    const was = s.cal.prefs.prayer, wasDays = s.vakit;
-    s.cal = { items, prefs: cleanPrefs(body.prefs || s.cal.prefs) };
+    const was = s.cal.prefs.prayer, wasDays = s.vakit, before = s.cal.items, wasOn = this.following;
+    const prefs = cleanPrefs(body.prefs || s.cal.prefs);
+    if (!(body.proto >= 6)) { prefs.assist = s.cal.prefs.assist; prefs.prayer.verse = was.verse; }
+    if (wasOn) this.brain(); // geçmiş, yeni liste gelmeden önceki planlardan okunur
+    s.cal = { items, prefs };
     s.events = [];
     s.stat.sync = Date.now();
     await this.save('cal', 'events', 'stat');
+    const seen = s.seq;
+    if (this.following) { await this.sawUser(); await this.learnSync(before, items); }
+    else if (wasOn && s.brain) { for (const a of [...s.brain.asks]) await this.dropAsk(a); await this.save('brain', 'msgs'); }
     const quiet = await this.prayerChanged(was, wasDays);
     await this.schedule();
     if (cleanup.length || restyle.length || quiet || this.versesMissing()) {
@@ -197,6 +208,9 @@ export class ReminderHub extends DurableObject {
       })();
       if (this.ctx?.waitUntil) this.ctx.waitUntil(job); else await job;
     }
+    // Biten işin devamını hemen eklediysem uygulama da aynı turda alır.
+    const fresh = s.events.filter(e => e.seq > seen);
+    if (fresh.length) return { events: fresh, cursor: s.seq };
     return { ok: true, cursor: s.seq, ...this.statusBody() };
   }
 
@@ -254,15 +268,59 @@ export class ReminderHub extends DurableObject {
     for (const [mid, , , kind] of [...(this.s.msgs.vakit || [])]) if (kind === 'v' && mid !== keep) await this.dropMessage(mid, 'vakit');
     await this.save('msgs');
   }
-  versesMissing() { return wantsVerse(this.s.cal.prefs.prayer) && this.s.ayet.ready.length < 6; }
+  versesMissing() {
+    const p = this.s.cal.prefs.prayer, a = this.s.ayet;
+    if (!wantsVerse(p)) return false;
+    this.verseOrder();
+    return a.ready.length < 6;
+  }
   // Bir günlük ayet önceden hazır durur; servis o an yanıt vermese de vakit mesajı ayetsiz kalmaz.
   fillVerses(force = false) {
     if (!this.versesMissing() || (!force && this.s.ayet.tried > Date.now() - 5 * MINUTE)) return this.filling;
     this.filling ??= this.readVerses().finally(() => { this.filling = null; });
     return this.filling;
   }
+  // Seçilen sureler sırayla: her surede kalınan ayet `marks` içinde durur; hazır bekleyenler okunmuş sayılmaz.
+  rewindVerses() {
+    const a = this.s.ayet, first = a.ready[0];
+    if (a.list) for (const v of [...a.ready].reverse()) { const r = readRef(v.ref); a.marks[r.sure] = r.from; }
+    if (a.list && first) a.cur = readRef(first.ref).sure;
+    a.ready = [];
+  }
+  verseOrder() {
+    const a = this.s.ayet, { sureler, adet } = this.s.cal.prefs.prayer.verse, list = sureler.join();
+    a.marks ||= {};
+    if ((a.list || '') !== list || (list && a.adet !== adet)) this.rewindVerses();
+    Object.assign(a, { list, adet });
+    if (list && !sureler.includes(a.cur)) a.cur = sureler[0];
+    return sureler;
+  }
+  async nextChunk(sureler) {
+    const a = this.s.ayet, sure = a.cur, from = a.marks[sure] || 1;
+    const v = await fetchChunk(sure, from, a.adet), to = readRef(v.ref).to;
+    if (a.cur !== sure || (a.marks[sure] || 1) !== from) return; // bu arada ayar değişti
+    a.ready.push(v);
+    a.marks[sure] = to >= sureOf(sure).ayet ? 1 : to + 1;
+    if (to >= sureOf(sure).ayet) a.cur = sureler[(sureler.indexOf(sure) + 1) % sureler.length];
+  }
+  async verseState(body) {
+    if (body.do === 'restart') {
+      this.verseOrder();
+      Object.assign(this.s.ayet, { ready: [], marks: {}, cur: this.s.cal.prefs.prayer.verse.sureler[0] });
+      await this.save('ayet');
+    }
+    await this.fillVerses(true);
+    const first = this.s.ayet.list ? this.s.ayet.ready[0] : null;
+    return { next: first ? verseTitle(first.ref) : '' };
+  }
   async readVerses() {
-    const a = this.s.ayet;
+    const a = this.s.ayet, sureler = this.verseOrder();
+    if (sureler.length) {
+      a.tried = 0;
+      try { while (a.ready.length < 6 && this.s?.ayet === a && a.list === sureler.join()) await this.nextChunk(sureler); }
+      catch (e) { a.tried = Date.now(); console.log('ayet', e?.message); }
+      return this.save('ayet');
+    }
     a.left = a.left.filter(r => VERSES.includes(r));
     const need = 6 - a.ready.length;
     if (a.left.length < need) a.left.push(...shuffled(VERSES.filter(r => !a.left.includes(r) && !a.ready.some(v => v.ref === r))));
@@ -291,12 +349,23 @@ export class ReminderHub extends DurableObject {
     }
     for (const [k, j] of latest) {
       const verse = j.ayet ? await this.takeVerse() : null;
-      const text = prayerMessage(j, Math.round((j.at - now) / MINUTE), prayerPlace(s.cal.prefs.prayer)) + (verse ? `\n\n${verseBlock(verse)}` : '');
+      const [text, ...rest] = this.prayerText(j, Math.round((j.at - now) / MINUTE), verse);
       const mid = await deliver(j.id, text, undefined, 'vakit', k, verse ? 'va' : 'v');
-      if (mid) await this.clearPrayers(mid);
+      if (mid) { await this.sendRest(rest, k); await this.clearPrayers(mid); }
       else if (verse && !s.sent[j.id]) s.ayet.ready.unshift(verse); // yeniden denenecek
     }
     if (latest.size) await this.save('ayet');
+  }
+  // Uzun ayet tek mesaja sığmazsa devamı ardından gider.
+  prayerText(j, left, verse, note = '') {
+    const p = this.s.cal.prefs.prayer;
+    return packMessages([prayerMessage(j, left, prayerPlace(p)), ...(verse ? verseBlock(verse, p.verse) : []), ...(note ? [note] : [])]);
+  }
+  async sendRest(rest, k) {
+    for (const text of rest) {
+      const m = await tg(this.env, 'sendMessage', { chat_id: this.chatId, text, parse_mode: 'HTML', disable_notification: true }).catch(() => null);
+      this.track('vakit', m?.message_id, k, 'va');
+    }
   }
   async testPrayer(key) {
     const s = this.s, now = Date.now(), p = s.cal.prefs.prayer, place = prayerPlace(p);
@@ -306,8 +375,11 @@ export class ReminderHub extends DurableObject {
     const v = dayVakits(s.vakit.days, dayAt(now, PRAYER_TZ)).find(x => x.key === key) || next;
     if (!v) throw Error('Namaz vakitleri şu an alınamadı. Biraz sonra yeniden dene.');
     const verse = p.vakits[v.key].ayet ? await this.takeVerse() : null;
-    const m = await send(this.env, this.chatId, `${prayerMessage({ ...v, rem: 0 }, 0, place)}${verse ? `\n\n${verseBlock(verse)}` : ''}\n\n<i>Bu bir deneme</i>`);
+    if (verse && s.ayet.list) s.ayet.ready.unshift(verse); // deneme, sıradaki ayeti harcamaz
+    const [text, ...rest] = this.prayerText({ ...v, rem: 0 }, 0, verse, '<i>Bu bir deneme.</i>');
+    const m = await send(this.env, this.chatId, text);
     this.track('vakit', m?.message_id, 'deneme', 'v');
+    await this.sendRest(rest, 'deneme');
     await this.save('msgs', 'ayet');
     const job = this.fillVerses();
     if (this.ctx?.waitUntil) this.ctx.waitUntil(job); else await job;
@@ -516,7 +588,7 @@ export class ReminderHub extends DurableObject {
 
   async test(delay) {
     if (delay > 0) {
-      this.s.snooze.push({ id: uid(), title: 'Deneme hatırlatması', time: '', due: Date.now() + Math.min(delay, 600) * 1000, test: true });
+      this.s.snooze.push({ id: uid(), title: 'Deneme Hatırlatması', time: '', due: Date.now() + Math.min(delay, 600) * 1000, test: true });
       await this.save('snooze');
       await this.schedule();
       return { ok: true, at: Date.now() + delay * 1000 };
@@ -567,8 +639,9 @@ export class ReminderHub extends DurableObject {
     const item = cleanItem(toItem(r));
     s.cal.items.push(item);
     this.pushEvent({ type: 'add', item });
+    this.learnAdd(item);
     const noted = r.surprise ? this.noteSurprise(item) : null;
-    await this.save('cal', 'events', 'seq');
+    await this.save('cal', 'events', 'seq', 'brain');
     await this.schedule();
     return { item, ai, noted };
   }
@@ -590,6 +663,8 @@ export class ReminderHub extends DurableObject {
       const label = await this.snoozeUntil(live, parseUntil(text, { now, tz: this.tz }), now);
       return { text: `⏰ ${live.o.title}\nErtelendi: ${label}` };
     }
+    const did = await this.typedAnswer(text, { quiet: true });
+    if (did) return { text: did };
     const res = await this.addText(text);
     if (res.note) return { text: `📝 Not eklendi: ${res.note.text}` };
     const plain = addedMessage(res.item, today, res.ai, this.s.cal.prefs).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -602,11 +677,12 @@ export class ReminderHub extends DurableObject {
     if (s.updates.includes(update.update_id)) return;
     s.updates = [...s.updates, update.update_id].slice(-60);
     await this.save('updates');
+    if (s.auth.length) await this.sawUser();
     const msg = update.message, cb = update.callback_query;
     const chatId = msg?.chat?.id ?? cb?.message?.chat?.id;
     if (!s.auth.length) {
       if (cb) await tg(this.env, 'answerCallbackQuery', { callback_query_id: cb.id, text: 'Bağlantı yok.' }).catch(() => {});
-      await send(this.env, chatId, "Önce Gün Payı uygulamasında <b>Ayarlar → Telegram'a bağlan</b>'a dokun.");
+      await send(this.env, chatId, "Önce Gün Payı uygulamasında <b>Ayarlar → Telegram'a Bağlan</b>'a dokun.");
       return;
     }
     if (cb) return this.callback(cb);
@@ -624,6 +700,7 @@ export class ReminderHub extends DurableObject {
     for (const [id, d] of Object.entries(s.drafts)) if (d.at < now - 86400000) { delete s.drafts[id]; await this.purge('draft:' + id); }
     const drafts = Object.values(s.drafts).filter(d => d.at > now - 30 * MINUTE).sort((a, b) => b.at - a.at);
     const awaiting = drafts.find(d => d.await), open = drafts[0];
+    if (!awaiting && (await this.typedAnswer(text, { userMid, replyTo, draftAt: open?.at || 0 })) !== null) return;
     if (await this.typedSnooze(text, userMid, replyTo, (awaiting || open)?.at || 0, Boolean(awaiting))) return;
     // Taslakta bir menü açıksa (Yazı, Gün, Saat, Hatırlat) yazılan metin o alana gider.
     if (awaiting) return this.applyTyped(awaiting, text, voice, userMid);
@@ -648,7 +725,7 @@ export class ReminderHub extends DurableObject {
         const note = { id: uid(), text: (r.title || text).slice(0, 4000), createdAt: new Date().toISOString() };
         this.pushEvent({ type: 'note', note });
         await this.save('events', 'seq');
-        await send(this.env, this.chatId, `${head}📝 <b>Not eklendi</b>\n${esc(note.text)}`, buttons([[['↩︎ Geri al', `un:${note.id}`]]]));
+        await send(this.env, this.chatId, `${head}📝 <b>Not Eklendi</b>\n${esc(note.text)}`, buttons([[['↩︎ Geri Al', `un:${note.id}`]]]));
         return;
       }
       if (!r.title) throw Error('Ne ekleyeceğimi anlayamadım.');
@@ -731,16 +808,17 @@ export class ReminderHub extends DurableObject {
       const item = cleanItem({ ...it, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       s.cal.items.push(item);
       this.pushEvent({ type: 'add', item });
+      this.learnAdd(item);
       const noted = d.surprise ? this.noteSurprise(item) : null;
       delete s.drafts[id];
       // Sohbet sade kalsın: senin mesajın, düzeltmeler ve ara cevaplar silinir; plan başına tek kart kalır.
       const extra = (s.msgs['draft:' + id] || []).filter(m => m[0] !== d.mid);
       delete s.msgs['draft:' + id];
       this.track(item.id, d.mid);
-      await this.save('cal', 'events', 'seq', 'drafts', 'msgs');
+      await this.save('cal', 'events', 'seq', 'drafts', 'msgs', 'brain');
       await this.schedule();
       await answer('Eklendi ✓');
-      await tg(this.env, 'editMessageText', { chat_id: this.chatId, message_id: d.mid, text: addedMessage(item, today, false, s.cal.prefs) + (noted ? '\n📝 Notlara da yazıldı' : ''), parse_mode: 'HTML', reply_markup: buttons([[['↩︎ Geri al', noted ? `u:${item.id}:${noted.id}` : `u:${item.id}`]]]) }).catch(() => {});
+      await tg(this.env, 'editMessageText', { chat_id: this.chatId, message_id: d.mid, text: addedMessage(item, today, false, s.cal.prefs) + (noted ? '\n📝 Notlara da yazıldı' : ''), parse_mode: 'HTML', reply_markup: buttons([[['↩︎ Geri Al', noted ? `u:${item.id}:${noted.id}` : `u:${item.id}`]]]) }).catch(() => {});
       for (const [mid] of extra) await this.dropMessage(mid);
       return;
     }
@@ -838,7 +916,7 @@ export class ReminderHub extends DurableObject {
       const ref = s.lastList[n - 1];
       if (!ref) return send(this.env, this.chatId, 'Önce /bugun yaz, sonra /tamam 1 gibi numara ver.');
       const item = s.cal.items.find(x => x.id === ref[0]);
-      const title = await this.markDone(ref[0], ref[1]);
+      const title = (await this.complete(ref[0], ref[1]))?.title;
       if (!title) return send(this.env, this.chatId, 'Plan bulunamadı.');
       await this.dropMessage(userMid);
       await this.purge(ref[0], item?.repeat === 'none' ? null : ref[1]);
@@ -850,28 +928,32 @@ export class ReminderHub extends DurableObject {
     return send(this.env, this.chatId, HELP);
   }
 
-  async markDone(itemId, origin) {
+  // Plan bitti: işaretle, öğren, gerekiyorsa sıradaki işi ekle. tell: eklenen iş sohbete sessizce yazılır.
+  async complete(itemId, origin, { tell = true } = {}) {
     const s = this.s, c = this.pick(itemId, origin);
     if (!c) return null;
     if (s.snoozeAwait?.itemId === itemId) s.snoozeAwait = null;
     this.patchPlan(c, { status: 'done' });
-    await this.save('cal', 'events', 'seq', 'snoozeAwait');
+    const next = await this.learnDone({ id: itemId, title: c.item.title, origin: c.origin, repeating: c.item.repeat !== 'none' });
+    await this.save('cal', 'events', 'seq', 'snoozeAwait', 'brain');
     await this.schedule();
-    return c.item.title;
+    if (tell) await this.tellOwn(next);
+    return { title: c.item.title, next };
   }
 
   async callback(cb) {
     const s = this.s;
     const [k, a, b, c] = String(cb.data || '').split(':');
     if (k === 'x') return this.draftAction(cb, a, b, c || '');
+    if (k === 'q') return this.askAction(cb, a, b, c);
     const answer = text => tg(this.env, 'answerCallbackQuery', { callback_query_id: cb.id, text }).catch(() => {});
     const edit = text => tg(this.env, 'editMessageText', { chat_id: this.chatId, message_id: cb.message.message_id, text, parse_mode: 'HTML' }).catch(() => {});
     if (k === 'd') {
       const item = s.cal.items.find(x => x.id === a);
       if (!item || !this.pick(a, b)) { await answer('Bu plan artık yok'); return this.dropMessage(cb.message.message_id); }
       const already = statusOf(item, b) === 'done';
-      if (!already) await this.markDone(a, b);
       await answer(already ? 'Zaten tamamlanmış' : 'Tamamlandı ✓');
+      if (!already) await this.complete(a, b);
       const origin = item.repeat === 'none' ? '' : b;
       this.track(a, cb.message.message_id, origin);
       return this.purge(a, item.repeat === 'none' ? null : b);
@@ -896,10 +978,11 @@ export class ReminderHub extends DurableObject {
       return this.paintReminder(plan, mid, menu ? 'snooze' : '');
     }
     if (k === 'u') {
+      this.learnRemove(a);
       s.cal.items = s.cal.items.filter(x => x.id !== a);
       this.pushEvent({ type: 'remove', id: a });
       if (b) this.pushEvent({ type: 'removeNote', id: b }); // sürpriz zamanla birlikte düşen not
-      await this.save('cal', 'events', 'seq');
+      await this.save('cal', 'events', 'seq', 'brain');
       await this.schedule();
       await answer('Geri alındı');
       this.track(a, cb.message.message_id);
@@ -914,6 +997,7 @@ export class ReminderHub extends DurableObject {
     if (k === 'n') {
       const item = s.cal.items.find(x => x.id === a);
       if (!item) return answer('Plan bulunamadı');
+      this.learnRemove(a);
       s.cal.items = s.cal.items.filter(x => x.id !== a);
       const note = { id: uid(), text: item.title, createdAt: new Date().toISOString() };
       this.pushEvent({ type: 'remove', id: a });
@@ -951,6 +1035,7 @@ export class ReminderHub extends DurableObject {
     const dg = this.nextDigest(now);
     if (dg) next = Math.min(next, dg);
     for (const j of this.prayersAt(now)) next = Math.min(next, j.due);
+    next = Math.min(next, this.nextAsk(now));
     // Vakitler henüz alınamadıysa kısa aralıkla yeniden dene
     if (prayerPlace(s.cal.prefs.prayer) && daysAhead(s.vakit?.days, now) < 2) next = Math.min(next, now + 5 * MINUTE + 1000);
     next = Math.min(next, now + 6 * 86400000);
@@ -1002,8 +1087,9 @@ export class ReminderHub extends DurableObject {
     // Saat bilgisi elde varsa ağ beklenmez; tazeleme gönderimlerden sonraya kalır.
     if (!s.vakit?.days[dayAt(now, PRAYER_TZ)]) await this.ensureVakit(now);
     await this.sendPrayers(now, deliver);
+    await this.sendAsks(now, deliver);
     for (const z of s.snooze.filter(x => x.test && x.due <= now + 5000)) {
-      await deliver('z:' + z.id, '🔔 <b>Deneme hatırlatması</b>\nUygulama kapalıyken de buraya gelir.');
+      await deliver('z:' + z.id, '🔔 <b>Deneme Hatırlatması</b>\nUygulama kapalıyken de buraya gelir.');
       if (s.sent['z:' + z.id]) s.snooze = s.snooze.filter(x => x.id !== z.id);
     }
     const dg = this.nextDigest(now);
@@ -1013,9 +1099,11 @@ export class ReminderHub extends DurableObject {
       if (s.sent['digest:' + today]) s.digestDay = today;
     }
     for (const [k, t] of Object.entries(s.sent)) if (t < now - 3 * 86400000) delete s.sent[k];
-    await this.save('sent', 'snooze', 'digestDay', 'stat', 'tries', 'msgs');
+    await this.save('sent', 'snooze', 'digestDay', 'stat', 'tries', 'msgs', 'brain');
     await this.ensureVakit(now);
     await this.schedule(failed ? 60000 : 1000);
     await this.fillVerses();
   }
 }
+// Akıllı Takip aynı sınıfın parçasıdır; dosyası ayrı durur.
+Object.defineProperties(ReminderHub.prototype, Object.getOwnPropertyDescriptors(Follow));
