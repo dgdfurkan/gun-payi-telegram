@@ -1,5 +1,5 @@
 // Sunucu bağlantısı: Telegram'a bağlanma, plan aynası ve olay senkronu. Aynı adreste çalışır.
-import { get, commit, applyEvent, getPhoto } from './store.js';
+import { get, commit, applyEvent } from './store.js';
 
 const LINK_KEY = 'gp-link';
 export function link() {
@@ -65,6 +65,9 @@ export async function unlink() {
 export const status = () => call('status', { method: 'GET' });
 export const test = delay => call('test', { body: { delay } });
 export const pause = paused => call('pause', { body: { paused } });
+// Namaz vakitleri: bağlantı gerekmez, yalnız yer numarası gider. Deneme mesajı bağlı sohbete düşer.
+export const vakitler = id => call(`vakit?yer=${Number(id)}`, { method: 'GET', auth: false });
+export const testVakit = key => call('vakit-test', { body: { key } });
 export const aiParse = (text, tz) => call('parse', { body: { text, now: Date.now(), tz } });
 
 // Senkron: önce bekleyen olayları uygula, sonra yerel planları aynala.
@@ -80,7 +83,7 @@ export function sync(now = false) {
     try {
       for (let i = 0; i < 6; i++) {
         const s = get();
-        const r = await call('sync', { body: { proto: 4, cursor: s.sync.cursor || 0, items: s.items, prefs: s.prefs } });
+        const r = await call('sync', { body: { proto: 5, cursor: s.sync.cursor || 0, items: s.items, prefs: s.prefs } });
         if (r.events?.length) {
           await commit(d => { for (const e of r.events) applyEvent(d, e); d.sync.cursor = r.cursor; });
           continue;
@@ -88,7 +91,6 @@ export function sync(now = false) {
         if (r.cursor !== s.sync.cursor) await commit(d => { d.sync.cursor = r.cursor; }, { silent: true });
         last = Date.now();
         lastStatus = { ...r, at: last };
-        if (r.needPhotos?.length) await sendPhotos(r.needPhotos);
         return r;
       }
     } catch (e) {
@@ -100,21 +102,6 @@ export function sync(now = false) {
   })();
   return running;
 }
-// Telegram'da gidecek fatura fotoğrafları: sunucuda olmayanı sunucu söyler, bu telefonda varsa yüklenir.
-async function toBase64(blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
-async function sendPhotos(ids) {
-  for (const id of ids.slice(0, 6)) {
-    const blob = await getPhoto(id);
-    if (!blob) continue;
-    try { await call('photo', { body: { id, type: blob.type, data: await toBase64(blob) } }); } catch { /* sonraki senkronda yeniden */ }
-  }
-}
-
 // Uygulama arka plana geçerken bekleyen değişikliği hemen gönder (iOS zamanlayıcıyı dondurur).
 export const flush = () => { if (waiting) sync(true); };
 // Uygulama öne gelince en fazla 20 saniyede bir.

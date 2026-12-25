@@ -1,6 +1,6 @@
 // Ekleme (doğal dil + ses), plan düzenleme, erteleme ve not sayfaları.
 import { parse, toItem, parseUntil, surpriseNote } from './parse.js';
-import { cleanItem, dayAdd, dayLabel, repeatLabel, remindersLabel, billRemindLabel, nagShort, weekday, uid, activeOn, occurrence, patchOccurrence, donePatch, shortDate, statusOf, zonedMs, baseTime, makeSnooze, snoozeOf, whenAt, sortRems, MINUTE, DAY_NAMES } from './core.js';
+import { cleanItem, dayAdd, dayLabel, repeatLabel, remindersLabel, nagShort, weekday, uid, activeOn, occurrence, patchOccurrence, shortDate, statusOf, zonedMs, baseTime, makeSnooze, snoozeOf, whenAt, sortRems, MINUTE, DAY_NAMES } from './core.js';
 import { get, commit } from './store.js';
 import { icon } from './icons.js';
 import { $, $$, esc, haptic, toast, sheet, actions, confirmDanger } from './ui.js';
@@ -8,10 +8,9 @@ import { ctx, today, tz } from './ctx.js';
 import { startDictation, stopDictation, abortDictation, listening, voiceSupported } from './voice.js';
 import { link, aiParse, sync } from './api.js';
 import { catOf } from './categories.js';
-import { openBill } from './billsview.js';
 import { calendarHTML, shiftMonth, quickDays, wheelHTML, bindWheel, reminderHTML, withTypedReminder, nagHTML, applyNag, isNagButton, handleCustom, toggleReminder, repeatHTML, applyRepeat, intervalOf, toggleWeekday, snoozeHTML, paintSnooze, tile, iconGridHTML } from './pickers.js';
 
-const EXAMPLES = [["Her cuma 12'de babaannemi ara", 'phone'], ["Yarın 9'da spor, 10 dk önce", 'run'], ['Elektrik faturası her ayın 10’u ile 15’i arası', 'bolt'], ['24 Nisan’da nişan, 1 ay önce hatırlat', 'cake'], ['Hafta içi 07:30 ilaç', 'pill'], ['Kedinin kumunu değiştir, bu hafta hatırlat', 'sparkle'], ['Her gün 21:00 kitap oku', 'book'], ['Ekmek al', 'cart']];
+const EXAMPLES = [["Her cuma 12'de babaannemi ara", 'phone'], ["Yarın 9'da spor, 10 dk önce", 'run'], ["Her ayın 1'inde saksıları sula", 'leaf'], ['24 Nisan’da nişan, 1 ay önce hatırlat', 'cake'], ['Hafta içi 07:30 ilaç', 'pill'], ['Kedinin kumunu değiştir, bu hafta hatırlat', 'sparkle'], ['Her gün 21:00 kitap oku', 'book'], ['Ekmek al', 'cart']];
 const whenLabel = (p, t) => (p.repeat !== 'none' ? repeatLabel(p) : p.date ? dayLabel(p.date, t) : 'Yapılacaklar');
 // Saatsiz planda varsayılan "10 dk önce" geçmez; istenen hatırlatma geçer.
 const remOf = p => p.reminders ?? (p.time ? get().prefs.reminderDefaults : []);
@@ -80,18 +79,13 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
     const t = today();
     const changed = k => flash || (prev && JSON.stringify(prev[k]) !== JSON.stringify(p[k]));
     const rem = remOf(p);
-    const key = st.over.icon || catOf({ title: p.title, icon: '', bill: p.bill });
+    const key = st.over.icon || catOf({ title: p.title, icon: '' });
     const chip = (pick, ic, label, cls = '') => `<button type="button" class="chip ${cls} ${st.picker === pick ? 'act' : ''}" data-pick="${pick}">${icon(ic)}${esc(label)}</button>`;
     const fl = (...keys) => (keys.some(changed) ? 'flash' : '');
-    let chips;
-    if (p.bill) {
-      chips = [chip('bill', 'bill', whenLabel(p, t), fl('date', 'bill')), chip('time', 'clock', p.time || get().prefs.allDayTime, fl('time')), chip('bill', 'bell', billRemindLabel(p.bill), fl('bill'))];
-    } else {
-      chips = [chip('when', p.repeat !== 'none' ? 'repeat' : p.date ? 'cal' : 'inbox', whenLabel(p, t), fl('date', 'repeat')),
-        chip('time', 'clock', p.time ? (p.endTime ? `${p.time}–${p.endTime}` : p.time) : 'Saat ekle', `${p.time ? '' : 'off'} ${p.timeGuess && !st.locks.time ? 'guess' : ''} ${fl('time')}`)];
-      if (p.date) chips.push(chip('remind', 'bell', rem.length ? remindersLabel(rem, !p.time) : p.time ? 'Hatırlatma yok' : 'Hatırlatma ekle', `${rem.length ? '' : 'off'} ${fl('reminders')}`));
-      if (p.date && p.nag) chips.push(chip('remind', 'again', nagShort(p.nag), fl('nag')));
-    }
+    const chips = [chip('when', p.repeat !== 'none' ? 'repeat' : p.date ? 'cal' : 'inbox', whenLabel(p, t), fl('date', 'repeat')),
+      chip('time', 'clock', p.time ? (p.endTime ? `${p.time}–${p.endTime}` : p.time) : 'Saat ekle', `${p.time ? '' : 'off'} ${p.timeGuess && !st.locks.time ? 'guess' : ''} ${fl('time')}`)];
+    if (p.date) chips.push(chip('remind', 'bell', rem.length ? remindersLabel(rem, !p.time) : p.time ? 'Hatırlatma yok' : 'Hatırlatma ekle', `${rem.length ? '' : 'off'} ${fl('reminders')}`));
+    if (p.date && p.nag) chips.push(chip('remind', 'again', nagShort(p.nag), fl('nag')));
     if (p.surprise) chips.push(`<span class="chip ai">${icon('sparkle')}${'time' in st.over || 'date' in st.over ? '' : p.surprise.day ? 'Gün ve saat benden · ' : 'Saat benden · '}Nota da yazılır</span>`);
     if (st.ai) chips.push(`<span class="chip ai">${icon('sparkle')}AI</span>`);
     pv.innerHTML = `<div class="pv-title"><button type="button" class="pv-ico" data-pick="icon" aria-label="İkon seç">${tile(key)}</button><span>${esc(p.title || '…')}</span></div><div class="chips">${chips.join('')}</div>`;
@@ -107,17 +101,17 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
       html = `<div class="picker-row">${quickDays(p.repeat === 'none' ? p.date : '', t)}<button type="button" class="chip ${!p.date ? 'on' : ''}" data-date="">Tarihsiz</button></div>
         ${calendarHTML(p.repeat === 'none' ? p.date : '', st.month, t)}<div class="pk-sub">Tekrar</div>${repeatHTML(p)}`;
     } else if (name === 'time') {
-      html = `${wheelHTML(p.time || (p.bill ? get().prefs.allDayTime : ''))}<div class="picker-row center"><button type="button" class="chip" data-time-clear>Saati kaldır</button></div>`;
+      html = `${wheelHTML(p.time)}<div class="picker-row center"><button type="button" class="chip" data-time-clear>Saati kaldır</button></div>`;
     } else if (name === 'remind') {
       html = reminderHTML(remOf(p), { allDay: !p.time, at: get().prefs.allDayTime }) + nagHTML(p.nag);
     } else if (name === 'icon') {
-      html = iconGridHTML(st.over.icon ?? '', catOf({ title: p.title, icon: '', bill: p.bill }));
+      html = iconGridHTML(st.over.icon ?? '', catOf({ title: p.title, icon: '' }));
     }
     picker.innerHTML = html;
     picker.hidden = false;
     picker.classList.remove('in'); void picker.offsetWidth; picker.classList.add('in');
     if (name === 'time') {
-      if (!p.time) setOver('time', p.bill ? get().prefs.allDayTime : '09:00');
+      if (!p.time) setOver('time', '09:00');
       bindWheel(picker, v => { setOver('time', v); renderPreview(null); });
     }
     renderPreview(null);
@@ -141,10 +135,6 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
     if (b.dataset.x === 'close') return sh.close();
     if (b.dataset.k) { haptic(); return setKind(b.dataset.k); }
     if (b.dataset.ex) { ta.value = b.dataset.ex; grow(); haptic(); return reparse(true); }
-    if (b.dataset.pick === 'bill') {
-      haptic(); ta.blur(); stopDictation();
-      return openBill({ draft: { ...current(), icon: st.over.icon || '' }, onSaved: () => sh.close() });
-    }
     if (b.dataset.pick) { haptic(); ta.blur(); return openPicker(b.dataset.pick); }
     const p = current();
     if (!p) return;
@@ -215,7 +205,7 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
     }
     if (!st.parsed) reparse();
     // Özel süre yazılıp "Ekle"ye basılmadıysa yine de sayılır.
-    const typed = current()?.bill ? null : withTypedReminder(picker, remOf(current() || {}));
+    const typed = withTypedReminder(picker, remOf(current() || {}));
     if (typed) setOver('reminders', typed);
     const p = current();
     if (!p?.title) { toast('Ne ekleyeceğimi anlamadım, biraz daha yaz.'); return; }
@@ -243,7 +233,6 @@ export function openCompose({ day = '', text = '', kind = 'plan' } = {}) {
 export function openItem(id, origin) {
   const base = get().items.find(i => i.id === id);
   if (!base) return;
-  if (base.bill) return openBill({ id, origin });
   let d = structuredClone(base);
   const occ = origin && d.repeat !== 'none' ? occurrence(d, origin) : null;
   const t = today(), prefs = get().prefs;
@@ -359,7 +348,7 @@ export function openItem(id, origin) {
       const next = isDone ? 'pending' : 'done';
       await commit(s => {
         const i = s.items.findIndex(z => z.id === id);
-        s.items[i] = base.date ? patchOccurrence(s.items[i], origin || base.date, donePatch(base, next, t)) : { ...s.items[i], status: next, updatedAt: new Date().toISOString() };
+        s.items[i] = base.date ? patchOccurrence(s.items[i], origin || base.date, { status: next }) : { ...s.items[i], status: next, updatedAt: new Date().toISOString() };
       });
       haptic('success'); sh.close(); toast(next === 'done' ? 'Tamamlandı' : 'Geri alındı'); sync(); return;
     }

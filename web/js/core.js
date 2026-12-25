@@ -1,16 +1,16 @@
 // Ortak çekirdek: plan modeli, tekrar, etiketler ve doğrulama. Hem uygulama hem Worker kullanır.
-// Tarih ilkelleri dates.js, fatura dönemleri bills.js, hatırlatma zamanlaması jobs.js içinde.
-import { TZ_DEFAULT, DAY_NAMES, isDate, isTime, dayAdd, weekday, daysBetween, mondayOf, monthDays, addMonths, monthsBetween, monthKey, monthSuffix, dayLabel, dayAt, hmAt, zonedMs } from './dates.js';
-import { cleanBill, billSpan, isCycle, billLabel, MAX_AMOUNT } from './bills.js';
+// Tarih ilkelleri dates.js, hatırlatma zamanlaması jobs.js, namaz vakitleri prayer.js içinde.
+import { TZ_DEFAULT, DAY_NAMES, isDate, isTime, dayAdd, weekday, daysBetween, mondayOf, monthDays, addMonths, monthsBetween, monthSuffix, dayLabel, dayAt, hmAt, zonedMs } from './dates.js';
 import { movedTo } from './jobs.js';
+import { cleanPrayer } from './prayer.js';
 
 export * from './dates.js';
-export * from './bills.js';
 export * from './jobs.js';
+export * from './prayer.js';
 
 export const COLORS = ['yesil', 'indigo', 'mor', 'mavi', 'gunbatimi'];
 export const MODES = ['light', 'dark', 'system'];
-export const ALL_DAY = '09:00'; // saatsiz planın ve faturanın hatırlatma saati (Ayarlar'dan değişir)
+export const ALL_DAY = '09:00'; // saatsiz planın hatırlatma saati (Ayarlar'dan değişir)
 // Eski tek değerli tema (5.0–5.1) → renk + mod
 const LEGACY = { light: ['indigo', 'light'], dark: ['indigo', 'dark'], system: ['indigo', 'system'], mor: ['mor', 'light'], yesil: ['yesil', 'light'], mavi: ['mavi', 'light'], gunbatimi: ['gunbatimi', 'light'] };
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -45,7 +45,6 @@ export const sortRems = list => [...list].sort((a, b) => remMinutes(b) - remMinu
 // --- Tekrar ---------------------------------------------------------------
 // repeat: none | daily | weekly | monthly | yearly, interval: "her N". Tarihsiz kayıt gelen kutusudur.
 export function activeOn(item, origin) {
-  if (item.bill) return isCycle(item, origin);
   if (!item.date || origin < item.date || (item.until && origin > item.until)) return false;
   const every = item.interval || 1;
   switch (item.repeat) {
@@ -63,24 +62,18 @@ export function activeOn(item, origin) {
 }
 export function occurrence(item, origin) {
   const ex = item.exceptions?.[origin];
-  const o = { ...item, ...ex, id: item.id, origin, date: ex?.date || origin, exceptions: undefined };
-  if (item.bill && isDate(origin)) {
-    const { start, end } = billSpan(item.bill, origin);
-    o.date = start;
-    o.end = end;
-  }
-  return o;
+  return { ...item, ...ex, id: item.id, origin, date: ex?.date || origin, exceptions: undefined };
 }
 export function statusOf(item, origin) {
   return item.repeat === 'none' ? item.status : (item.exceptions?.[origin]?.status || 'pending');
 }
-// Bir günün gerçekleşmeleri. Taşınmış istisnalar uzaktaki tarihte de bulunur. Fatura, dönemin ilk gününde görünür.
+// Bir günün gerçekleşmeleri. Taşınmış istisnalar uzaktaki tarihte de bulunur.
 export function itemsOn(items, day) {
   const out = [];
   for (const item of items) {
     if (!item.date) continue;
-    const origins = new Set([item.bill ? monthKey(day) : day]);
-    if (item.exceptions && !item.bill) for (const [o, ex] of Object.entries(item.exceptions)) if (ex.date === day) origins.add(o);
+    const origins = new Set([day]);
+    if (item.exceptions) for (const [o, ex] of Object.entries(item.exceptions)) if (ex.date === day) origins.add(o);
     for (const origin of origins) {
       if (!activeOn(item, origin)) continue;
       const o = occurrence(item, origin);
@@ -91,49 +84,9 @@ export function itemsOn(items, day) {
 }
 export const byTime = (a, b) => (a.time || '99:99').localeCompare(b.time || '99:99') || (a.createdAt || '').localeCompare(b.createdAt || '');
 
-// Başlamış ve ödenmemiş dönemler (her faturadan en fazla son 3). Otomatik çekilen, aralık ve ek hatırlatma geçince düşer.
-export function openBills(items, today) {
-  const out = [];
-  for (const item of items) {
-    if (!item.bill) continue;
-    let found = 0;
-    for (let i = 0; i < 24 * (item.interval || 1) && found < 3; i++) {
-      const key = addMonths(monthKey(today), -i);
-      if (monthsBetween(item.date, key) < 0) break;
-      if (!isCycle(item, key)) continue;
-      const o = occurrence(item, key);
-      if (o.date > today || o.status !== 'pending') continue;
-      if (item.bill.auto && today > dayAdd(o.end, Math.max(0, ...item.bill.after))) break;
-      out.push(o);
-      found++;
-    }
-  }
-  return out.sort((a, b) => a.end.localeCompare(b.end) || byTime(a, b));
-}
-// Ödeme geçmişi tablosu: satır fatura, sütun dönemin başladığı ay (son sütun bu ay). page: kaç sayfa geriye gidildi.
-export function billTable(items, today, page = 0, size = 5) {
-  const bills = items.filter(i => i.bill && i.date);
-  if (!bills.length) return null;
-  const paid = bills.flatMap(i => Object.keys(i.exceptions || {}).filter(k => i.exceptions[k].status === 'done' && isCycle(i, k)));
-  const first = bills.map(i => monthKey(i.date)).sort()[0];
-  const last = [monthKey(today), ...paid].sort().pop();
-  const from = addMonths(last, 1 - size * (page + 1));
-  const months = Array.from({ length: size }, (_, i) => addMonths(from, i));
-  const state = o => {
-    if (o.status === 'done') return 'done';
-    if (o.status === 'cancelled') return 'skip';
-    if (o.date > today) return 'next';
-    return o.end >= today ? 'due' : o.bill.auto ? 'auto' : 'late';
-  };
-  const rows = bills.map(item => ({ item, cells: months.map(k => { if (!isCycle(item, k)) return null; const o = occurrence(item, k); return { o, state: state(o) }; }) }))
-    .filter(r => r.cells.some(c => c && c.state !== 'next')).sort((a, b) => a.item.bill.from - b.item.bill.from || a.item.title.localeCompare(b.item.title, 'tr'));
-  // Açılışta seçili ay: başlamış ya da ödenmiş son dönem
-  const lit = months.filter((_, i) => rows.some(r => r.cells[i] && r.cells[i].state !== 'next')).pop();
-  return { months, rows, month: lit || months.at(-1), older: from > first, newer: page > 0 };
-}
-// Ekranlarda ve botta gösterilen gün. Bugün: açık faturalar ve bugün ödenenler de listededir.
+// Ekranlarda ve botta gösterilen gün.
 // Saati geçtikten sonra ertelenen plan, ertelendiği günde ve o saatle görünür (o.at).
-export function planOn(items, day, today, prefs) {
+export function planOn(items, day, prefs) {
   const tz = prefs?.timeZone || TZ_DEFAULT;
   const placed = o => {
     const ms = movedTo(o, prefs);
@@ -141,29 +94,22 @@ export function planOn(items, day, today, prefs) {
   };
   const list = [];
   for (const raw of itemsOn(items, day)) {
-    if (raw.bill && day === today) continue;
     const o = placed(raw);
     if (!o.at || o.at.date === day) list.push(o);
   }
   const seen = new Set(list.map(o => `${o.id}:${o.origin}`));
-  const paid = [];
   for (const item of items) {
     if (!item.date) continue;
     const entries = item.repeat === 'none' ? [[item.date, item]] : Object.entries(item.exceptions || {});
     for (const [key, ex] of entries) {
-      if (item.bill) {
-        if (day === today && ex.status === 'done' && ex.doneOn === today && isCycle(item, key)) paid.push(occurrence(item, key));
-      } else if (ex.snooze && !seen.has(`${item.id}:${key}`) && activeOn(item, key)) {
+      if (ex.snooze && !seen.has(`${item.id}:${key}`) && activeOn(item, key)) {
         const o = placed(occurrence(item, key));
         if (o.at?.date === day && o.status !== 'cancelled') list.push(o);
       }
     }
   }
   list.sort((a, b) => (a.at?.time || a.time || '99:99').localeCompare(b.at?.time || b.time || '99:99') || (a.createdAt || '').localeCompare(b.createdAt || ''));
-  return day === today ? [...openBills(items, today), ...list, ...paid] : list;
-}
-export function donePatch(item, status, today) {
-  return item.bill ? { status, doneOn: status === 'done' ? today : '' } : { status };
+  return list;
 }
 export function patchOccurrence(item, origin, patch) {
   const next = structuredClone(item), at = new Date().toISOString();
@@ -214,7 +160,6 @@ export function remindersLabel(list, allDay = false) {
   return out[0].toLocaleUpperCase('tr') + out.slice(1);
 }
 export function repeatLabel(item) {
-  if (item.bill) return billLabel(item);
   const n = item.interval || 1;
   switch (item.repeat) {
     case 'daily': return n === 1 ? 'Her gün' : `${n} günde bir`;
@@ -266,10 +211,6 @@ function cleanPatch(p) {
   if ('time' in p) { if (p.time && !isTime(p.time)) throw Error('Saat geçersiz.'); out.time = p.time || ''; }
   if ('title' in p && typeof p.title === 'string' && p.title.trim()) out.title = p.title.trim().slice(0, 300);
   if ('snooze' in p) out.snooze = cleanSnooze(p.snooze);
-  if ('doneOn' in p) out.doneOn = isDate(p.doneOn) ? p.doneOn : '';
-  // Fatura dönemi: tutar ve fotoğraf kimliği (fotoğrafın kendisi aynaya girmez)
-  if (p.amount != null && p.amount !== '') { const n = Math.round(Number(p.amount) * 100) / 100; if (n > 0 && n < MAX_AMOUNT) out.amount = n; }
-  if (typeof p.photo === 'string' && /^[a-z0-9]{6,40}$/.test(p.photo)) out.photo = p.photo;
   return out;
 }
 // Tamamlanmazsa tekrar hatırlat: { every: dakika (en çok 1 yıl), times: en çok 1000 } ya da null
@@ -278,25 +219,26 @@ export function cleanNag(v) {
   const every = Math.round(Number(v.every)), times = Math.round(Number(v.times));
   return every >= 1 && every <= 525600 && times >= 1 && times <= 1000 ? { every, times } : null;
 }
+// 5.x'in fatura kaydı. Faturalar Cep Payı'na taşındı; eski kopya ya da yedekten gelen fatura sıradan plana dönüşmesin.
+export const isBill = raw => Boolean(raw && typeof raw === 'object' && raw.bill);
 export function cleanItem(raw) {
   if (!raw || typeof raw !== 'object') throw Error('Plan geçersiz.');
+  if (isBill(raw)) throw Error('Faturalar artık Cep Payı\'nda.');
   if (typeof raw.id !== 'string' || !/^[-_:a-zA-Z0-9]{1,150}$/.test(raw.id)) throw Error('Plan kimliği geçersiz.');
   const title = String(raw.title ?? '').trim();
   if (!title || title.length > 300) throw Error('Plan başlığı geçersiz.');
-  let date = raw.date || '';
+  const date = raw.date || '';
   if (date && !isDate(date)) throw Error('Plan tarihi geçersiz.');
   for (const k of ['time', 'endTime']) if (raw[k] && !isTime(raw[k])) throw Error('Plan saati geçersiz.');
-  const bill = cleanBill(raw.bill);
-  const repeat = bill ? 'monthly' : REPEATS.includes(raw.repeat) ? raw.repeat : 'none';
+  const repeat = REPEATS.includes(raw.repeat) ? raw.repeat : 'none';
   const weekdays = Array.isArray(raw.weekdays) ? [...new Set(raw.weekdays.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))] : [];
   if (repeat === 'weekly' && !weekdays.length) throw Error('Tekrar günleri eksik.');
   if (repeat !== 'none' && !date) throw Error('Tekrarlayan planın başlangıç tarihi olmalı.');
-  if (bill) date = addMonths(date, 0, bill.from);
   const every = Math.round(Number(raw.interval));
   const interval = repeat !== 'none' && every >= 1 && every <= 999 ? every : 1;
   // "Her ayın 31'i" kasımda başlarsa tarih 30'a oturur; istenen günü ayrıca sakla.
   const md = Math.round(Number(raw.monthDay)), dd = +date.slice(8, 10);
-  const monthDay = repeat === 'monthly' && !bill && md > dd && md <= 31 && dd === monthDays(+date.slice(0, 4), +date.slice(5, 7) - 1) ? md : 0;
+  const monthDay = repeat === 'monthly' && md > dd && md <= 31 && dd === monthDays(+date.slice(0, 4), +date.slice(5, 7) - 1) ? md : 0;
   const exceptions = {};
   if (raw.exceptions && typeof raw.exceptions === 'object') {
     const entries = Object.entries(raw.exceptions);
@@ -306,11 +248,10 @@ export function cleanItem(raw) {
   const now = new Date().toISOString();
   return {
     id: raw.id, title, kind: raw.kind === 'event' || raw.time ? 'event' : 'task',
-    date, time: raw.time || '', endTime: !bill && raw.time && raw.endTime ? raw.endTime : '',
+    date, time: raw.time || '', endTime: raw.time && raw.endTime ? raw.endTime : '',
     repeat, interval, monthDay, weekdays: repeat === 'weekly' ? weekdays : [], until: raw.until && isDate(raw.until) ? raw.until : '',
-    reminders: bill ? null : cleanReminders(raw.reminders),
-    nag: bill ? null : cleanNag(raw.nag),
-    bill,
+    reminders: cleanReminders(raw.reminders),
+    nag: cleanNag(raw.nag),
     snooze: repeat === 'none' ? cleanSnooze(raw.snooze) : null,
     status: STATUS.includes(raw.status) ? raw.status : raw.status === 'postponed' ? 'cancelled' : 'pending',
     exceptions, note: typeof raw.note === 'string' ? raw.note.slice(0, 4000) : '',
@@ -331,6 +272,7 @@ export function cleanPrefs(raw = {}) {
     digest: { on: Boolean(raw.digest?.on), time: isTime(raw.digest?.time) ? raw.digest.time : '08:00' },
     reviewDay: Number.isInteger(raw.reviewDay) && raw.reviewDay >= 0 && raw.reviewDay <= 6 ? raw.reviewDay : 0,
     showDone: raw.showDone === true,
+    prayer: cleanPrayer(raw.prayer),
     color: COLORS.includes(raw.color) ? raw.color : (LEGACY[raw.theme]?.[0] || 'yesil'),
     mode: MODES.includes(raw.mode) ? raw.mode : (LEGACY[raw.theme]?.[1] || 'light'),
   };

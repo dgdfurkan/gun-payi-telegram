@@ -1,6 +1,6 @@
 // Türkçe doğal dil çözümleyici: "her cuma 12'de babaannemi ara, 10 ve 15 dk önce hatırlat"
 // Kural tabanlıdır, ağ kullanmaz. Anlamadığı zamansal kelime kalırsa `doubt` doldurur.
-import { dayAt, clockAt, zonedMs, dayAdd, daysBetween, weekday, mondayOf, monthDays, addMonths, pad, makeRem, sortRems, readRem, MAX_MINUTES, MINUTE, DAY_MS, TZ_DEFAULT, BILL_TYPES, billTypeOf, newBill, billSpan, firstCycle, itemsOn, shortDate, DAY_NAMES } from './core.js';
+import { dayAt, clockAt, zonedMs, dayAdd, daysBetween, weekday, mondayOf, monthDays, addMonths, pad, makeRem, sortRems, readRem, MAX_MINUTES, MINUTE, DAY_MS, TZ_DEFAULT, itemsOn, shortDate, DAY_NAMES } from './core.js';
 
 const B = '(?<![\\p{L}\\p{N}])';
 const E = '(?![\\p{L}\\p{N}])';
@@ -79,83 +79,9 @@ function reminderValue(numStr, half, unit) {
   return readRem(Math.round(n));
 }
 
-// ---------- Fatura cümlesi ----------
-const BILL_WORD = new RegExp(B + "(?:fatura\\p{L}*|kira(?![lz])\\p{L}*|aidat\\p{L}*|abone\\p{L}*|taksit\\p{L}*|ekstre\\p{L}*|ısınma\\p{L}*|doğal\\s?gaz\\p{L}*|kredi\\s+kartı\\p{L}*|(?:netfl[iı]x|spot[iı]f[aiy]|[iı]\\s?cloud|you\\s?tube|disney|hbo|blu\\s?tv|exxen|amazon|prime|apple|google\\s+one|gemini|microsoft|office\\s?365|adobe|playstation|ps\\s?plus|xbox|game\\s?pass|sigorta|kasko)\\p{L}*|chat\\s?gpt|çet\\s?gpt|claude|klod|clod|premium)" + E, 'u');
-const BILL_D = `(\\d{1,2}|${NUMW}|dörd)`;
-// Sıra ve hâl ekleri: 10'u, 15'ine, 8'inde, 6'sı, 2'sinde, onuna, beşinde
-const BILL_SUF = "((?:'?(?:(?:s?[iıuü])(?:n(?:de|da|den|dan|e|a|i|ı|u|ü)?)?|de|da|te|ta|den|dan|ten|tan|[iıuü]?nc[iıuü]))?)";
-// "her ayın", "bir ayın" · "bir sonraki ayın", "gelecek ayın", "öbür ayın"
-const BILL_AY = '(?:(?:her|bu|bir)\\s+ay(?:ın)?|ayın)';
-const BILL_NEXT = '(?:bir\\s+)?(?:sonraki|gelecek|öbür|öteki|diğer|ertesi|önümüzdeki|takip\\s+eden)\\s+ay(?:ın)?';
-const BILL_ONCE = '(?<!(?:bu|sonraki|gelecek|öbür|öteki|diğer|ertesi|önümüzdeki)\\s)';
-const BILL_MON = `(${MONTHS.join('|')}|subat|mayis|agustos|eylul|kasim|aralik|ocağ|aralığ)(?:'?(?:[dt]an|[dt]en|[ıiuü]n|[ıiuüae]))?`;
-function findBill(t) {
-  if (!BILL_WORD.test(t.s) && !(/(?<![\p{L}])her\s+ay/u.test(t.s) && /(?<![\p{L}])öde/u.test(t.s))) return null;
-  let days = null, auto = null, month = null;
-  const after = [];
-  const day = w => (w === 'dörd' ? 4 : wordNum(w));
-  const valid = (...v) => v.every(n => n >= 1 && n <= 31);
-  // Bitiş sonraki ayda: 28 → 5. "15'inden sonraki ayın 15'ine" bir tam aydır; dönemler üst üste binmesin diye bir gün önce biter.
-  const span = (a, b, next) => (next && b >= a ? [a, a === 1 ? 31 : a - 1] : [a, b]);
-  // "28 Aralık ile 5 Ocak arası", "Aralık'ın 28'i ile Ocak'ın 5'i arası", "28 Aralık'tan 5 Ocak'a kadar"
-  const DM = `(?:${BILL_D}\\s?${BILL_SUF}\\s*${BILL_MON}|${BILL_MON}\\s+${BILL_D}\\s?${BILL_SUF})`;
-  t.each(`${DM}\\s*(?:(?:-|–|ile|ila|ve|y?l[ae](?=\\s))\\s*)?${DM}(?:\\s*(?:aras\\p{L}*|aralığ\\p{L}*|kadar\\p{L}*))?`, 'bill', m => {
-    const a = day(m[1] || m[5]), b = day(m[7] || m[11]), ma = mapMonth(m[3] || m[4]), mb = mapMonth(m[9] || m[10]);
-    const gap = (mb - ma + 12) % 12;
-    if (days || !valid(a, b) || gap > 1 || (gap === 0 && b < a) || !/(?:-|–|ile|ila|l[ae]\s|aras|aralığ|kadar)/u.test(m[0])) return false;
-    days = span(a, b, gap === 1);
-    month = ma;
-  });
-  // "ayın 28'inde başlıyor, sonraki ayın 5'inde bitiyor"
-  t.each(`(?:${BILL_AY}\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*başl\\p{L}*[\\s,]*(?:ve\\s+)?(?:(${BILL_NEXT})\\s+|ayın\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*(?:bit\\p{L}*|sona\\s+er\\p{L}*)`, 'bill', m => {
-    if (days || !valid(day(m[1]), day(m[4]))) return false;
-    days = span(day(m[1]), day(m[4]), m[3]);
-  });
-  // "ayın sonundan sonraki ayın 5'ine kadar"
-  t.each(`(?:${BILL_AY}|ay)\\s+son(?:u|\\s+günü)\\p{L}*\\s*(?:(?:-|–|ile|ila)\\s*)?${BILL_NEXT}\\s+${BILL_D}\\s?${BILL_SUF}(?:\\s*(?:kadar\\p{L}*|aras\\p{L}*|aralığ\\p{L}*))?`, 'bill', m => {
-    if (days || !valid(day(m[1]))) return false;
-    days = span(31, day(m[1]), true);
-  });
-  // "10'undan 15'ine kadar"
-  t.each(`(?:(?:(?:her|bu|bir)\\s+)?(?:ay(?:ın)?\\s+))?${BILL_D}\\s?'?(?:s?[iıuü]n)?(?:den|dan|ten|tan)\\s+(?:(${BILL_NEXT})\\s+|ayın\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*kadar\\p{L}*`, 'bill', m => {
-    if (days || !valid(day(m[1]), day(m[3]))) return false;
-    days = span(day(m[1]), day(m[3]), m[2]);
-  });
-  // "her ayın 10'u ile 15'i arası", "10-15 arası", "28'i ile bir sonraki ayın 5'i arası"
-  t.each(`(?:(${BILL_AY})\\s+)?${BILL_D}\\s?${BILL_SUF}\\s*(-|–|ile|ila|ve|y?l[ae](?=\\s))\\s*(?:(${BILL_NEXT})\\s+|ayın\\s+)?${BILL_D}\\s?${BILL_SUF}(\\s*(?:aras\\p{L}*|aralığ\\p{L}*))?`, 'bill', (m, a, b) => {
-    const [, prefix, d1, s1, sep, next, d2, s2, between] = m;
-    if (days || !valid(day(d1), day(d2))) return false;
-    if (/(saat|sabah|akşam|öğlen?|gece|[:.]\d*)\s*$/u.test(t.s.slice(0, a)) || (!between && /^\s*(?:[:.]\d|dakika|dk|saat|kere|kez|gün\s)/u.test(t.s.slice(b)))) return false;
-    if (sep === 've' && !between) return false;
-    const ordinal = x => /^'?s?[iıuü]/u.test(x);
-    if (!prefix && !between && !next && !(ordinal(s1) && ordinal(s2))) return false;
-    days = span(day(d1), day(d2), next);
-  });
-  // Diktede "ile" yutulabilir: "28'i bir sonraki ayın 5'i arası"
-  t.each(`(?:${BILL_AY}\\s+)?${BILL_D}\\s?${BILL_SUF}\\s+${BILL_NEXT}\\s+${BILL_D}\\s?${BILL_SUF}\\s*(?:aras\\p{L}*|aralığ\\p{L}*|kadar\\p{L}*)`, 'bill', m => {
-    if (days || !valid(day(m[1]), day(m[3]))) return false;
-    days = span(day(m[1]), day(m[3]), true);
-  });
-  t.each(`${BILL_ONCE}(?:her\\s+ay(?:ın)?|ayın)\\s+son(?:u|unda|\\s+günü(?:nde)?)`, 'bill', () => {
-    if (days) return false;
-    days = [31, 31];
-  });
-  // "her ayın 8'inde"; "bu ayın 5'inde", "gelecek ayın 5'inde" tek seferliktir
-  t.each(`${BILL_ONCE}(her\\s+ay(?:ın)?|ayın)\\s+${BILL_D}\\s?${BILL_SUF}`, 'bill', m => {
-    if (days || !valid(day(m[2]))) return false;
-    if (!m[3] && !m[1].endsWith('ın')) return false;
-    days = [day(m[2]), day(m[2])];
-  });
-  if (!days) return null;
-  t.each(`(${NUM})\\s*gün\\s+sonra(?:sında|sı|dan)?`, 'bill', m => {
-    const n = wordNum(m[1]); if (!(n >= 1 && n <= 3650)) return false;
-    after.push(n);
-  });
-  t.each('(?:kendiliğinden|otomatik(?:\\s+olarak)?|otomatik\\s+ödeme\\p{L}*)(?:\\s+(?:çekiliyor|çekiyor|çekilir|çekilecek|ödeniyor|alınıyor))?|çekiliyor|çekiyor|çekilir|çekilecek|alınıyor', 'bill', () => { auto = true; });
-  t.each('ödemez\\p{L}*|ödemediy\\p{L}*|ödemedim\\p{L}*|ödenmez\\p{L}*|bitince|bittikten', 'bill', () => {});
-  t.each('arası\\p{L}*|aralığ\\p{L}*|tarihleri\\p{L}*|tarihinde|günleri|ödeniyor|ödüyorum|geliyor|oluyor|var|(?:para\\s+)?(?:gidiyor|çıkıyor|kesiliyor|yatıyor)', 'bill', () => {});
-  return { from: days[0], to: days[1], auto, after, month, type: billTypeOf(t.s) };
-}
+// "sonraki ayın", "gelecek ayın", "öbür ayın" ve gün sayısının ekleri: 10'u, 15'ine, 8'inde, 6'sı, onuna
+const NEXT_MONTH = '(?:bir\\s+)?(?:sonraki|gelecek|öbür|öteki|diğer|ertesi|önümüzdeki|takip\\s+eden)\\s+ay(?:ın)?';
+const DAY_SUF = "((?:'?(?:(?:s?[iıuü])(?:n(?:de|da|den|dan|e|a|i|ı|u|ü)?)?|de|da|te|ta|den|dan|ten|tan|[iıuü]?nc[iıuü]))?)";
 
 // ---------- Sürpriz zaman: "bu hafta hatırlat", "önümüzdeki ay hatırlat", "haftaya çarşamba hatırlat" ----------
 // Gün belirsizse en sakin günü, saat belirsizse plansız bir saati seçerim; ayrıca not düşülür.
@@ -242,7 +168,7 @@ export function parse(input, opts = {}) {
   const { day: today, minutes: nowMin } = clockAt(now, tz);
   const raw = normText(input).replace(/\s+/g, ' ').trim().slice(0, 4000);
   const t = new Text(raw);
-  const out = { kind: 'task', title: '', date: '', time: '', endTime: '', repeat: 'none', interval: 1, monthDay: 0, weekdays: [], reminders: null, nag: null, bill: null, timeGuess: false, doubt: [] };
+  const out = { kind: 'task', title: '', date: '', time: '', endTime: '', repeat: 'none', interval: 1, monthDay: 0, weekdays: [], reminders: null, nag: null, timeGuess: false, doubt: [] };
   const found = { date: false, time: false, repeat: false, reminders: false, nag: false };
   let relative = false, period = null, hour = null, minute = 0, endHour = null, endMinute = 0, ownPeriod = null, monthDay = null, dateShift = 0, exact = false, endExact = false;
 
@@ -292,13 +218,20 @@ export function parse(input, opts = {}) {
   t.each('(?:tam\\s+)?(?:vaktinde|zamanında|saatinde|başlarken)', 'rem', () => { out.reminders = [...new Set([...(out.reminders || []), 0])]; found.reminders = true; });
   t.each('hatırlatma(?:\\s+(?:yok|olmasın|istemiyorum)|sız)', 'rem', () => { out.reminders = []; found.reminders = true; });
 
-  // 2b) Dönemsel fatura: gün aralığı saat aralığı sanılmadan önce okunur
-  const bill = findBill(t);
+  // 2b) "her ayın 10'u ile 15'i arası": saat aralığı sanılmasın, aralığın ilk günü alınır
+  t.each(`(?:(her\\s+ay(?:ın)?)|(?:bu\\s+)?ayın)\\s+(\\d{1,2}|${NUMW})\\s?${DAY_SUF}\\s*(?:-|–|ile|ila|ve|y?l[ae](?=\\s))?\\s*(?:${NEXT_MONTH}\\s+|ayın\\s+)?(\\d{1,2}|${NUMW})\\s?${DAY_SUF}\\s*(?:aras\\p{L}*|aralığ\\p{L}*|kadar\\p{L}*)`, 'date', m => {
+    const n = wordNum(m[2]), end = wordNum(m[4]);
+    if (!(n >= 1 && n <= 31 && end >= 1 && end <= 31)) return false;
+    if (m[1]) { out.repeat = 'monthly'; found.repeat = true; monthDay = n; return; }
+    const here = addMonths(today, 0, n);
+    out.date = here < today ? addMonths(today, 1, n) : here;
+    found.date = true;
+  });
 
   // 2c) Belirsiz zaman penceresi: "bu hafta", "önümüzdeki ay", "bir ara" (tekrar ve tarih sanılmadan önce)
   const remind = REMIND.test(t.s);
   let vague = null;
-  if (!bill) for (const [pattern, fn] of VAGUE) t.each(pattern, 'vague', m => {
+  for (const [pattern, fn] of VAGUE) t.each(pattern, 'vague', m => {
     const w = !vague && fn(m, today);
     if (!w || !(remind || w.loose)) return false;
     vague = w;
@@ -359,7 +292,7 @@ export function parse(input, opts = {}) {
     setDate(date);
   });
   // "gelecek ayın 5'inde": bu ayın 5'i daha gelmemiş olsa da sonraki ay
-  t.each(`${BILL_NEXT}(?<=ayın)\\s+(\\d{1,2}|${NUMW})\\s?${BILL_SUF}`, 'date', m => {
+  t.each(`${NEXT_MONTH}(?<=ayın)\\s+(\\d{1,2}|${NUMW})\\s?${DAY_SUF}`, 'date', m => {
     const n = wordNum(m[1]); if (!(n >= 1 && n <= 31)) return false;
     setDate(addMonths(today, 1, n));
   });
@@ -475,7 +408,7 @@ export function parse(input, opts = {}) {
       if (!endExact && e < h && !p && e + 12 > h && e + 12 < 24) e += 12;
       out.endTime = `${pad(e % 24)}:${pad(endMinute)}`;
     }
-  } else if (period && (found.date || found.repeat || bill)) {
+  } else if (period && (found.date || found.repeat)) {
     out.time = { sabah: '09:00', öğle: '12:00', öğlen: '12:00', 'öğleden sonra': '15:00', ikindi: '16:00', akşamüstü: '17:00', 'akşam üstü': '17:00', akşam: '19:00', gece: '22:00' }[period] || '';
     out.timeGuess = Boolean(out.time);
   }
@@ -509,7 +442,7 @@ export function parse(input, opts = {}) {
 
   // 8b) Sürpriz zaman: "hatırlat" denip gün ya da saat açık bırakıldıysa ben seçerim
   let window = null;
-  const canSurprise = remind && !bill && out.repeat === 'none' && !relative && !(Array.isArray(out.reminders) && !out.reminders.length);
+  const canSurprise = remind && out.repeat === 'none' && !relative && !(Array.isArray(out.reminders) && !out.reminders.length);
   // "1 gün önce hatırlat" günü belli plana hatırlatmadır, sürpriz değil
   if (canSurprise && (vague || (found.date && hour === null && !found.reminders))) {
     // Pencerede tek saat ya da aralık söylendiyse ("bu hafta 15'te", "akşam 7 ile 9 arası") o saatler içinde kalır
@@ -532,34 +465,12 @@ export function parse(input, opts = {}) {
   }
   out.doubt = doubts(out.title, found);
   out.found = found;
-  if (bill) applyBill(out, bill, today);
   if (relative && out.reminders == null) out.reminders = [0]; // "20 dakika sonra": tam o anda haber ver
   if (out.kind !== 'note') out.kind = out.time ? 'event' : 'task';
   return out;
 }
 
 const toMinutes = t => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-function applyBill(out, found, today) {
-  const type = BILL_TYPES[found.type], auto = found.auto ?? Boolean(type.auto);
-  const b = newBill(found.type, found.from, found.to, auto);
-  if (out.reminders) {
-    b.before = [...new Set(out.reminders.map(v => (typeof v === 'number' ? Math.floor(v / 1440) : parseInt(v.slice(1), 10) * 30)).filter(n => n >= 1))].sort((x, y) => x - y);
-  }
-  if (found.after.length) b.after = [...new Set(found.after)].sort((x, y) => x - y);
-  // Başlık yalnız türün adından ibaretse ("Claude", "Elektrik") tam adını yaz
-  // "Kasko" gibi kendi adı olan kayıt adını korur
-  const word = out.title.toLocaleLowerCase('tr').replace(/'.*$/u, '').slice(0, 4);
-  if (!out.title || (found.type !== 'diger' && !/\s/.test(out.title) && type.title.toLocaleLowerCase('tr').startsWith(word))) out.title = type.title;
-  const interval = out.repeat === 'monthly' ? out.interval : out.repeat === 'yearly' ? out.interval * 12 : 1;
-  // Ay adı söylendiyse ("28 Mart ile 5 Nisan arası") o aydan başlar; ay yeni geçtiyse sıradaki dönemden.
-  let key = firstCycle(b, today);
-  if (found.month !== null) {
-    const ahead = (found.month - (+key.slice(5, 7) - 1) + 12) % 12;
-    if (ahead <= 6 || interval >= 12) key = addMonths(key, ahead);
-  }
-  Object.assign(out, { bill: b, repeat: 'monthly', interval, monthDay: 0, weekdays: [], reminders: null, nag: null, endTime: '', date: billSpan(b, key).start, doubt: [] });
-  Object.assign(out.found, { repeat: true, date: true });
-}
 // Sesle "Not balık yemi bitti" (iki nokta söylemeden). "Not defteri al" plandır.
 const NOTE_HEAD = /^(?:not(?:\s+(?:al|et|olarak|ekle|yaz|düş|kaydet)(?:\s+(?:ekle|kaydet|al))?)?|aklımdaki|aklıma\s+gelen)(?![\p{L}\p{N}])(?!\s*(?:defter|kağıd|kağıt|kâğıt|kâğıd))/u;
 const NOTE_TAIL = /[\s,.;:]+not\s+(?:olarak\s+)?(?:ekle|kaydet|al|yaz|düş)[.!]?$/u;
@@ -659,7 +570,7 @@ export function toItem(p, extra = {}) {
     id: extra.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
     title: p.title, kind: p.time ? 'event' : 'task', date: p.date || '', time: p.time || '', endTime: p.endTime || '',
     repeat: p.repeat, interval: p.interval || 1, monthDay: p.monthDay || 0, weekdays: p.repeat === 'weekly' ? p.weekdays : [], until: '',
-    reminders: p.reminders, nag: p.nag || null, bill: p.bill || null, snooze: null, status: 'pending', exceptions: {}, note: '', createdAt: now, updatedAt: now, ...extra,
+    reminders: p.reminders, nag: p.nag || null, snooze: null, status: 'pending', exceptions: {}, note: '', createdAt: now, updatedAt: now, ...extra,
   };
 }
 export const parseDay = (now, tz) => dayAt(now, tz);
@@ -745,7 +656,7 @@ export function parseUntil(input, { now = Date.now(), tz = TZ_DEFAULT, bare = fa
   const span = parseSpan(input, { bare });
   if (span) return spanEnd(span, now, tz);
   const r = parse(s, { now, tz }), f = r.found;
-  if (r.kind === 'note' || r.title || r.nag || r.bill || f.repeat || f.reminders || !(f.date || f.time)) return null;
+  if (r.kind === 'note' || r.title || r.nag || f.repeat || f.reminders || !(f.date || f.time)) return null;
   if (!f.date) return next(r.time);
   // Saat söylenmeden "yarın": yarın, şu anki saatte
   const at = r.time ? zonedMs(r.date, r.time, tz) : now + daysBetween(today, r.date) * DAY_MS;

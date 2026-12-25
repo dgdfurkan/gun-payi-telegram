@@ -100,7 +100,7 @@ export const topSheet = () => stack.at(-1);
 function dragToClose(api) {
   const el = api.el, handle = el.querySelector('.sheet-nav') || el.querySelector('.cmp-head') || el.querySelector('.grabber'), grab = el.querySelector('.grabber');
   let y0 = null, dy = 0;
-  const down = e => { if (e.target.closest('button,input,textarea')) return; y0 = e.touches[0].clientY; dy = 0; el.style.transition = 'none'; };
+  const down = e => { if (e.target.closest('button,input,textarea,select')) return; y0 = e.touches[0].clientY; dy = 0; el.style.transition = 'none'; };
   const move = e => {
     if (y0 === null) return;
     dy = Math.max(0, e.touches[0].clientY - y0);

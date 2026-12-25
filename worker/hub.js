@@ -1,37 +1,29 @@
 // Durable Object. 'meta' örneği bağlantı kodlarını ve bot ayarını, 'chat:<id>' örnekleri
 // her kullanıcının plan aynasını, olay kuyruğunu ve hatırlatma alarmını tutar.
 import { DurableObject } from 'cloudflare:workers';
-import { jobsFor, cleanItem, cleanNag, cleanReminders, cleanPrefs, dayAt, dayAdd, hmAt, whenAt, zonedMs, patchOccurrence, occurrence, statusOf, activeOn, donePatch, makeSnooze, snoozeOf, movedTo, readRem, monthRem, MINUTE, MAX_MINUTES, uid, weekday, toMin, fromMin, isCycle, billSpan } from '../web/js/core.js';
+import { jobsFor, cleanItem, cleanNag, cleanReminders, cleanPrefs, dayAt, dayAdd, hmAt, whenAt, zonedMs, patchOccurrence, occurrence, statusOf, activeOn, isBill, makeSnooze, snoozeOf, movedTo, readRem, monthRem, MINUTE, MAX_MINUTES, uid, weekday, toMin, fromMin, PRAYER_TZ, prayerPlace, prayerJobs, wantsVerse, dayVakits, nowVakit, daysAhead } from '../web/js/core.js';
 import { parse, toItem, parseDurations, parseClock, parseNag, parseSpan, parseUntil, surpriseNote } from '../web/js/parse.js';
-import { tg, tgForm, send, buttons, esc, HELP, reminderMessage, nextLine, snoozedMessage, snoozeMenuMessage, reminderButtons, addedMessage, dayList, inboxList, digestMessage, draftView } from './telegram.js';
+import { tg, send, buttons, esc, HELP, reminderMessage, nextLine, snoozedMessage, snoozeMenuMessage, reminderButtons, addedMessage, dayList, inboxList, digestMessage, draftView, prayerMessage } from './telegram.js';
+import { fetchDays } from './vakit.js';
+import { fetchVerse, shuffled, verseBlock, VERSES } from './ayet.js';
 import { transcribe, aiParse } from './ai.js';
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 export const sha = async s => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 const randomCode = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => ABC[x % ABC.length]).join('');
-// Eski önbellekten açılan uygulama (senkron sürümü 1) bu alanları tanımaz ve aynadan silerdi.
-// Senkron 2 (5.9 öncesi) yeni fatura türlerini tanımaz, "Diğer"e çevirirdi.
-// Senkron 3 (5.9) dönem tutarını, fotoğrafı ve "Telegram'da gönderme" tikini silerdi.
-const SYNC_PROTO = 4;
-const OLD_BILLS = new Set(['elektrik', 'dogalgaz', 'su', 'isinma', 'internet', 'telefon', 'kira', 'aidat', 'chatgpt', 'claude', 'kart', 'abonelik', 'diger']);
-const newBillType = b => Boolean(b && !OLD_BILLS.has(b.type));
-const billExtras = i => Boolean(i.bill && (i.bill.tgPhoto === false || Object.values(i.exceptions || {}).some(ex => ex.amount != null || ex.photo)));
-const tooNew = (i, p) => (p < 2 && isNewKind(i)) || (p < 3 && newBillType(i.bill)) || (p < 4 && billExtras(i));
-const patchTooNew = (x, p) => (p < 2 && ('snooze' in x || 'doneOn' in x)) || (p < 3 && newBillType(x.bill)) || (p < 4 && ('amount' in x || 'photo' in x));
-const PHOTO_PART = 100_000; // Durable Object değer sınırının altında kalsın
-const PHOTO_MAX = 1_000_000;
-const isNewKind = i => Boolean(i.bill || i.snooze || i.monthDay || i.interval > 1 || i.repeat === 'yearly'
+// Eski önbellekten açılan uygulama tanımadığı alanı aynadan silerdi. Senkron 1 (5.6 öncesi) ertelemeyi
+// ve yeni tekrar türlerini, senkron 4 (5.x) namaz vakti ayarını tanımaz.
+const SYNC_PROTO = 5;
+const isNewKind = i => Boolean(i.snooze || i.monthDay || i.interval > 1 || i.repeat === 'yearly'
   || i.reminders?.some(v => monthRem(v) || v > 40320) || i.reminders?.length > 6
   || (i.nag && (i.nag.every > 1440 || i.nag.times > 20))
-  || Object.values(i.exceptions || {}).some(ex => ex.snooze || ex.doneOn));
-// Taslak fatura: "1 gün önce", "1 hafta önce" → başlamadan kaç gün önce
-const remDays = list => [...new Set(list.map(v => (monthRem(v) ? monthRem(v).months * 30 : Math.floor(v / 1440))).filter(n => n >= 1))].sort((a, b) => a - b);
+  || Object.values(i.exceptions || {}).some(ex => ex.snooze));
 const AWAIT_MS = 15 * MINUTE, LIVE_MS = 48 * 60 * MINUTE;
 export const webhookSecret = async env => (await sha('gp-hook:' + env.BOT_TOKEN)).slice(0, 48);
 
-const KEYS = ['auth', 'profile', 'cal', 'events', 'seq', 'sent', 'snooze', 'paused', 'updates', 'lastList', 'digestDay', 'stat', 'tries', 'drafts', 'msgs', 'snoozeAwait', 'photos'];
-const EMPTY = () => ({ auth: [], profile: null, cal: { items: [], prefs: cleanPrefs() }, events: [], seq: 0, sent: {}, snooze: [], paused: false, updates: [], lastList: [], digestDay: '', stat: {}, tries: {}, drafts: {}, msgs: {}, snoozeAwait: null, photos: {} });
+const KEYS = ['auth', 'profile', 'cal', 'events', 'seq', 'sent', 'snooze', 'paused', 'updates', 'lastList', 'digestDay', 'stat', 'tries', 'drafts', 'msgs', 'snoozeAwait', 'vakit', 'ayet'];
+const EMPTY = () => ({ auth: [], profile: null, cal: { items: [], prefs: cleanPrefs() }, events: [], seq: 0, sent: {}, snooze: [], paused: false, updates: [], lastList: [], digestDay: '', stat: {}, tries: {}, drafts: {}, msgs: {}, snoozeAwait: null, vakit: null, ayet: { left: [], ready: [] } });
 
 export class ReminderHub extends DurableObject {
   constructor(ctx, env) {
@@ -102,8 +94,10 @@ export class ReminderHub extends DurableObject {
     const got = await this.store.get(KEYS);
     const s = EMPTY();
     for (const k of KEYS) if (got.get(k) !== undefined) s[k] = got.get(k);
+    s.cal.prefs = cleanPrefs(s.cal.prefs); // eski sürümün kaydında yeni ayarlar eksik olabilir
     this.s = s;
     if (s.snooze.some(z => z.itemId)) await this.migrateSnoozes();
+    if (s.cal.items.some(isBill) || Object.values(s.drafts).some(d => isBill(d.item)) || s.events.some(e => isBill(e.item))) await this.retireBills();
     return s;
   }
   // 5.6'nın bekleyen ertelemeleri planın kendisine taşınır.
@@ -115,6 +109,22 @@ export class ReminderHub extends DurableObject {
     }
     s.snooze = s.snooze.filter(x => !x.itemId);
     await this.save('cal', 'events', 'seq', 'snooze');
+  }
+  // 5.x'in faturaları Cep Payı'na taşındı: aynadaki kayıtları, fotoğrafları, taslakları ve sohbetteki mesajları kalkar.
+  async retireBills() {
+    const s = this.s, gone = new Set(s.cal.items.filter(isBill).map(i => i.id));
+    const drafts = Object.values(s.drafts).filter(d => isBill(d.item)).map(d => d.id);
+    for (const e of s.events) if (isBill(e.item)) gone.add(e.item.id);
+    s.cal.items = s.cal.items.filter(i => !isBill(i));
+    s.events = s.events.filter(e => !gone.has(e.item?.id) && !gone.has(e.id));
+    for (const id of drafts) delete s.drafts[id];
+    if (gone.has(s.snoozeAwait?.itemId)) s.snoozeAwait = null;
+    await this.save('cal', 'events', 'drafts', 'snoozeAwait');
+    const photos = await this.store.list({ prefix: 'ph:' });
+    for (let k = [...photos.keys()]; k.length; k = k.slice(100)) await this.store.delete(k.slice(0, 100));
+    await this.store.delete('photos');
+    const job = (async () => { for (const id of [...gone, ...drafts.map(d => 'draft:' + d)]) await this.purge(id); })();
+    if (this.ctx?.waitUntil) this.ctx.waitUntil(job); else await job;
   }
   async save(...keys) {
     const s = this.s;
@@ -142,7 +152,7 @@ export class ReminderHub extends DurableObject {
       case 'test': return this.test(Number(body.delay) || 0);
       case 'quick': return this.quick(String(body.text || ''));
       case 'parse': return this.aiOnly(String(body.text || ''), Number(body.now) || Date.now(), body.tz);
-      case 'photo': return this.putPhoto(body);
+      case 'vakit-test': return this.testPrayer(String(body.key || ''));
       case 'pause': s.paused = Boolean(body.paused); await this.save('paused'); await this.schedule(); return this.status();
       case 'unlink': return this.unlink(h);
       default: throw Error('Bilinmeyen işlem.');
@@ -162,9 +172,8 @@ export class ReminderHub extends DurableObject {
     const cursor = Math.min(Number(body.cursor) || 0, s.seq);
     const pending = s.events.filter(e => e.seq > cursor);
     if (!(body.proto >= SYNC_PROTO)) {
-      const p = Number(body.proto) || 1;
-      const newer = s.cal.items.some(i => tooNew(i, p)) || pending.some(e => (e.type === 'add' && tooNew(e.item, p)) || (e.type === 'patch' && patchTooNew(e.patch, p)));
-      if (newer) throw Error('Gün Payı güncellendi. Uygulamayı kapatıp yeniden aç.');
+      const old = !(body.proto >= 2) && (s.cal.items.some(isNewKind) || pending.some(e => (e.type === 'add' && isNewKind(e.item)) || (e.type === 'patch' && 'snooze' in e.patch)));
+      if (old || s.cal.prefs.prayer.on) throw Error('Gün Payı güncellendi. Uygulamayı kapatıp yeniden aç.');
     }
     if (pending.length) return { events: pending, cursor: s.seq };
     if (!Array.isArray(body.items) || body.items.length > 20000) throw Error('Plan listesi geçersiz.');
@@ -172,94 +181,145 @@ export class ReminderHub extends DurableObject {
     for (const raw of body.items) { try { items.push(cleanItem(raw)); } catch { /* geçersiz kayıt aynaya alınmaz */ } }
     const cleanup = this.finishedPlans(s.cal.items, items);
     const restyle = this.snoozeChanges(s.cal.items, items);
+    const was = s.cal.prefs.prayer, wasDays = s.vakit;
     s.cal = { items, prefs: cleanPrefs(body.prefs || s.cal.prefs) };
     s.events = [];
     s.stat.sync = Date.now();
-    const needPhotos = await this.tidyPhotos();
-    await this.save('cal', 'events', 'stat', 'photos');
+    await this.save('cal', 'events', 'stat');
+    const quiet = await this.prayerChanged(was, wasDays);
     await this.schedule();
-    if (cleanup.length || restyle.length) {
+    if (cleanup.length || restyle.length || quiet || this.versesMissing()) {
       const job = (async () => {
+        if (quiet) await this.clearPrayers();
+        await this.fillVerses();
         for (const [id, origin] of cleanup) await this.purge(id, origin);
         for (const [id, origin] of restyle) await this.refreshReminder(id, origin);
       })();
       if (this.ctx?.waitUntil) this.ctx.waitUntil(job); else await job;
     }
-    return { ok: true, cursor: s.seq, ...this.statusBody(), ...(needPhotos.length ? { needPhotos } : {}) };
+    return { ok: true, cursor: s.seq, ...this.statusBody() };
   }
 
-  // ---------- Fatura fotoğrafları ----------
-  // Yalnız "Telegram'da gönder" açık faturanın, ödenmemiş ve süresi geçmemiş döneminin fotoğrafı sunucuda durur.
-  wantedPhotos(now = Date.now()) {
-    const out = new Set(), today = dayAt(now, this.tz);
-    for (const item of this.s.cal.items) {
-      if (!item.bill || item.bill.tgPhoto === false) continue;
-      for (const [key, ex] of Object.entries(item.exceptions || {})) {
-        if (!ex.photo || ex.status === 'done' || ex.status === 'cancelled' || !isCycle(item, key)) continue;
-        const last = dayAdd(billSpan(item.bill, key).end, Math.max(0, ...item.bill.after));
-        if (last >= dayAdd(today, -1)) out.add(ex.photo);
-      }
+  // ---------- Namaz vakitleri ----------
+  // Yer başına ortak önbellek ('vakit:<numara>' örneği): aynı ilçe için kaynağa haftada bir gidilir.
+  async vakitler(id) {
+    this.fetching ??= this.readVakitler(id).finally(() => { this.fetching = null; });
+    return this.fetching;
+  }
+  async readVakitler(id) {
+    const now = Date.now(), today = dayAt(now, PRAYER_TZ);
+    const had = await this.store.get('days'), ahead = daysAhead(had?.days, now);
+    if (ahead >= 10 && had.at > now - 7 * 86400000) return had;
+    if (had?.tried > now - (had?.days[today] ? 10 : 1) * MINUTE) { if (had.days[today]) return had; throw Error('Namaz vakitleri şu an alınamadı. Biraz sonra yeniden dene.'); }
+    try {
+      const got = { days: await fetchDays(id, now), at: now, tried: now };
+      await this.store.put('days', got);
+      return got;
+    } catch (e) {
+      await this.store.put('days', { days: {}, at: 0, ...had, tried: now });
+      if (!had?.days[today]) throw e;
+      return had;
     }
-    return out;
   }
-  // Artık gerekmeyeni siler; eksik olanların listesini döner (uygulama yükler).
-  async tidyPhotos() {
-    const s = this.s, wanted = this.wantedPhotos();
-    for (const id of Object.keys(s.photos)) if (!wanted.has(id)) await this.dropPhotoData(id);
-    return [...wanted].filter(id => !s.photos[id]).slice(0, 20);
-  }
-  async putPhoto(body) {
-    const s = this.s, id = String(body.id || '');
-    if (!/^[a-z0-9]{6,40}$/.test(id)) throw Error('Fotoğraf kimliği geçersiz.');
-    if (!this.wantedPhotos().has(id)) throw Error('Bu fotoğraf Telegram\'a gidecek bir faturaya bağlı değil.');
-    const type = ['image/jpeg', 'image/png', 'image/webp'].includes(body.type) ? body.type : 'image/jpeg';
-    let bytes;
-    try { bytes = Uint8Array.from(atob(String(body.data || '')), ch => ch.charCodeAt(0)); } catch { throw Error('Fotoğraf okunamadı.'); }
-    if (!bytes.length || bytes.length > PHOTO_MAX) throw Error('Fotoğraf çok büyük.');
-    if (s.photos[id]) await this.dropPhotoData(id);
-    const parts = Math.ceil(bytes.length / PHOTO_PART);
-    const put = {};
-    for (let i = 0; i < parts; i++) put[`ph:${id}:${i}`] = bytes.slice(i * PHOTO_PART, (i + 1) * PHOTO_PART);
-    await this.store.put(put);
-    s.photos[id] = { type, size: bytes.length, parts, fileId: '', at: Date.now() };
-    await this.save('photos');
-    return { ok: true };
-  }
-  async dropPhotoData(id) {
-    const meta = this.s.photos[id];
-    if (meta) await this.store.delete(Array.from({ length: meta.parts }, (_, i) => `ph:${id}:${i}`));
-    delete this.s.photos[id];
-  }
-  async photoBytes(id) {
-    const meta = this.s.photos[id];
-    const got = await this.store.get(Array.from({ length: meta.parts }, (_, i) => `ph:${id}:${i}`));
-    const out = new Uint8Array(meta.size);
-    let at = 0;
-    for (let i = 0; i < meta.parts; i++) { const part = got.get(`ph:${id}:${i}`); if (!part) throw Error('Fotoğraf parçası eksik.'); out.set(part, at); at += part.length; }
-    return out;
-  }
-  // İlk gönderimde dosya yüklenir; Telegram'ın verdiği file_id sonrakilerde yeniden kullanılır (ücretsiz).
-  async sendPhoto(chat, id, caption, markup) {
-    const meta = this.s.photos[id];
-    const base = { chat_id: chat, caption: caption.slice(0, 1024), parse_mode: 'HTML', ...(markup ? { reply_markup: markup } : {}) };
-    if (meta.fileId) {
-      try { return await tg(this.env, 'sendPhoto', { ...base, photo: meta.fileId }); }
-      catch (e) { if (/403|blocked|chat not found/i.test(e.message)) throw e; meta.fileId = ''; }
+  // Sohbetin kendi kopyası: alarm vakti geldiğinde ağa bağlı kalmaz.
+  async ensureVakit(now = Date.now()) {
+    const s = this.s, place = prayerPlace(s.cal.prefs.prayer);
+    if (!place) { if (s.vakit) { s.vakit = null; await this.save('vakit'); } return; }
+    const mine = s.vakit?.place === place.id ? s.vakit : null, ahead = daysAhead(mine?.days, now);
+    if (ahead >= 7 && mine.at > now - 3 * 86400000) return;
+    if (mine && mine.tried > now - (ahead >= 2 ? 60 : 5) * MINUTE) return;
+    try {
+      const { days } = await this.env.HUB.get(this.env.HUB.idFromName('vakit:' + place.id)).vakitler(place.id);
+      s.vakit = { place: place.id, days, at: now, tried: now };
+    } catch (e) {
+      console.log('vakit', e?.message);
+      s.vakit = { place: place.id, days: mine?.days || {}, at: mine?.at || 0, tried: now };
     }
-    const form = new FormData();
-    for (const [k, v] of Object.entries(base)) form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
-    form.append('photo', new Blob([await this.photoBytes(id)], { type: meta.type }), 'fatura.jpg');
-    const m = await tgForm(this.env, 'sendPhoto', form);
-    meta.fileId = m?.photo?.at(-1)?.file_id || '';
-    return m;
+    await this.save('vakit');
+  }
+  // Ayar değişince: geçmişte kalan anlar için hemen mesaj gitmez. true: kapatıldı, vakit mesajları kalksın.
+  async prayerChanged(was, wasDays) {
+    const s = this.s, now = Date.now(), p = s.cal.prefs.prayer;
+    await this.ensureVakit(now);
+    if (!prayerPlace(p)) return Boolean(s.msgs.vakit);
+    if (JSON.stringify(was) !== JSON.stringify(p) || wasDays?.place !== s.vakit.place) {
+      const before = new Set(prayerJobs(was, wasDays?.days, now, 0).map(j => j.id));
+      for (const j of prayerJobs(p, s.vakit.days, now, 0)) if (j.due <= now && !before.has(j.id)) s.sent[j.id] ??= now;
+      await this.save('sent');
+    }
+    return false;
+  }
+  // Ayetli mesaj okunmak için sohbette kalır; sade vakit mesajını yenisi siler.
+  async clearPrayers(keep = 0) {
+    for (const [mid, , , kind] of [...(this.s.msgs.vakit || [])]) if (kind === 'v' && mid !== keep) await this.dropMessage(mid, 'vakit');
+    await this.save('msgs');
+  }
+  versesMissing() { return wantsVerse(this.s.cal.prefs.prayer) && this.s.ayet.ready.length < 6; }
+  // Bir günlük ayet önceden hazır durur; servis o an yanıt vermese de vakit mesajı ayetsiz kalmaz.
+  fillVerses(force = false) {
+    if (!this.versesMissing() || (!force && this.s.ayet.tried > Date.now() - 5 * MINUTE)) return this.filling;
+    this.filling ??= this.readVerses().finally(() => { this.filling = null; });
+    return this.filling;
+  }
+  async readVerses() {
+    const a = this.s.ayet;
+    a.left = a.left.filter(r => VERSES.includes(r));
+    const need = 6 - a.ready.length;
+    if (a.left.length < need) a.left.push(...shuffled(VERSES.filter(r => !a.left.includes(r) && !a.ready.some(v => v.ref === r))));
+    const refs = a.left.splice(0, need);
+    const got = await Promise.allSettled(refs.map(fetchVerse));
+    a.tried = 0;
+    got.forEach((g, i) => { if (g.status === 'fulfilled') a.ready.push(g.value); else { a.left.push(refs[i]); a.tried = Date.now(); console.log('ayet', g.reason?.message); } });
+    await this.save('ayet');
+  }
+  async takeVerse() {
+    if (!this.s.ayet.ready.length) await this.fillVerses(true);
+    return this.s.ayet.ready.shift() || null;
+  }
+  prayersAt(now, span = 2) {
+    const s = this.s, p = s.cal.prefs.prayer, place = prayerPlace(p);
+    if (!place || s.vakit?.place !== place.id) return [];
+    return prayerJobs(p, s.vakit.days, now, span).filter(j => !s.sent[j.id]);
+  }
+  async sendPrayers(now, deliver) {
+    const s = this.s, latest = new Map();
+    // Alarm geciktiyse aynı vaktin yalnız son hatırlatması gider.
+    for (const j of this.prayersAt(now, 0).filter(x => x.due <= now + 5000)) {
+      const k = `${j.day}:${j.key}`, prev = latest.get(k);
+      if (prev) s.sent[prev.id] = now;
+      latest.set(k, j);
+    }
+    for (const [k, j] of latest) {
+      const verse = j.ayet ? await this.takeVerse() : null;
+      const text = prayerMessage(j, Math.round((j.at - now) / MINUTE), prayerPlace(s.cal.prefs.prayer)) + (verse ? `\n\n${verseBlock(verse)}` : '');
+      const mid = await deliver(j.id, text, undefined, 'vakit', k, verse ? 'va' : 'v');
+      if (mid) await this.clearPrayers(mid);
+      else if (verse && !s.sent[j.id]) s.ayet.ready.unshift(verse); // yeniden denenecek
+    }
+    if (latest.size) await this.save('ayet');
+  }
+  async testPrayer(key) {
+    const s = this.s, now = Date.now(), p = s.cal.prefs.prayer, place = prayerPlace(p);
+    if (!place) throw Error('Önce ilini ve ilçeni seç.');
+    await this.ensureVakit(now);
+    const next = nowVakit(s.vakit.days, now).next;
+    const v = dayVakits(s.vakit.days, dayAt(now, PRAYER_TZ)).find(x => x.key === key) || next;
+    if (!v) throw Error('Namaz vakitleri şu an alınamadı. Biraz sonra yeniden dene.');
+    const verse = p.vakits[v.key].ayet ? await this.takeVerse() : null;
+    const m = await send(this.env, this.chatId, `${prayerMessage({ ...v, rem: 0 }, 0, place)}${verse ? `\n\n${verseBlock(verse)}` : ''}\n\n<i>Bu bir deneme</i>`);
+    this.track('vakit', m?.message_id, 'deneme', 'v');
+    await this.save('msgs', 'ayet');
+    const job = this.fillVerses();
+    if (this.ctx?.waitUntil) this.ctx.waitUntil(job); else await job;
+    return { ok: true, verse: Boolean(verse) };
   }
 
   // ---------- Sohbet temizliği ----------
   // msgs: { [planId | 'draft:<id>']: [[mesajId, zaman, origin]] }. Plan bitince/silinince mesajları silinir.
-  track(key, mid, origin = '', kind = '', photo = false) {
+  track(key, mid, origin = '', kind = '') {
     if (!mid) return;
     const list = this.s.msgs[key] || (this.s.msgs[key] = []);
-    if (!list.some(m => m[0] === mid)) list.push(photo ? [mid, Date.now(), origin, kind, 'p'] : [mid, Date.now(), origin, kind]);
+    if (!list.some(m => m[0] === mid)) list.push([mid, Date.now(), origin, kind]);
     const old = Date.now() - 7 * 86400000;
     for (const [k, v] of Object.entries(this.s.msgs)) { const keep = v.filter(m => m[1] > old); if (keep.length) this.s.msgs[k] = keep; else delete this.s.msgs[k]; }
   }
@@ -308,20 +368,16 @@ export class ReminderHub extends DurableObject {
     const prefs = this.s.cal.prefs, tz = this.tz, now = Date.now(), today = dayAt(now, tz), { o } = c;
     const z = snoozeOf(o), moved = movedTo(o, prefs);
     const waiting = !mode && z && z.until > now;
-    const job = { title: o.title, icon: o.icon, bill: o.bill, date: o.date, end: o.end, time: o.time, amount: o.amount };
+    const job = { title: o.title, icon: o.icon, date: o.date, time: o.time };
     if (moved && !waiting) { job.date = dayAt(moved, tz); job.time = hmAt(moved, tz); }
     // Ertelenen an zaten üstte yazıyor; listede tekrar edilmez
     const next = this.upcoming(c, now, z && z.until > now ? z.until : 0);
     const text = waiting ? snoozedMessage(job, z.until, today, tz) + next : mode === 'snooze' ? snoozeMenuMessage(job, today, next) : reminderMessage(job, today) + next;
-    return { text, markup: reminderButtons(c.item.id, c.origin, { mode: waiting ? 'snoozed' : mode, bill: o.bill }) };
+    return { text, markup: reminderButtons(c.item.id, c.origin, { mode: waiting ? 'snoozed' : mode }) };
   }
   async paintReminder(c, mid, mode = '') {
     const v = this.reminderView(c, mode);
-    const photo = (this.s.msgs[c.item.id] || []).some(m => m[0] === mid && m[4] === 'p');
-    const asText = () => tg(this.env, 'editMessageText', { chat_id: this.chatId, message_id: mid, text: v.text, parse_mode: 'HTML', reply_markup: v.markup });
-    const asCaption = () => tg(this.env, 'editMessageCaption', { chat_id: this.chatId, message_id: mid, caption: v.text.slice(0, 1024), parse_mode: 'HTML', reply_markup: v.markup });
-    // Fotoğraflı kartın yazısı "caption"dır; takipte iz yoksa öbür yol denenir.
-    await (photo ? asCaption() : asText()).catch(e => (/no text|no caption|there is no/i.test(e.message) ? (photo ? asText() : asCaption()) : null)).catch(() => {});
+    await tg(this.env, 'editMessageText', { chat_id: this.chatId, message_id: mid, text: v.text, parse_mode: 'HTML', reply_markup: v.markup }).catch(() => {});
   }
   async refreshReminder(itemId, origin) {
     const c = this.pick(itemId, origin);
@@ -331,7 +387,7 @@ export class ReminderHub extends DurableObject {
   // Uygulamadan yapılan erteleme Telegram'daki karta da yansır.
   snoozeChanges(before, after) {
     const out = new Map();
-    const shape = o => JSON.stringify([o.date, o.time, cleanReminders(o.reminders ?? null), cleanNag(o.nag), o.bill, snoozeOf(o)?.until || 0, o.amount || 0]);
+    const shape = o => JSON.stringify([o.date, o.time, cleanReminders(o.reminders ?? null), cleanNag(o.nag), snoozeOf(o)?.until || 0]);
     for (const [id, list] of Object.entries(this.s.msgs)) {
       for (const m of list) {
         if (m[3] !== 'r') continue;
@@ -576,15 +632,10 @@ export class ReminderHub extends DurableObject {
     const f = rule.found || {};
     if (open && !rule.title && (f.date || f.time || f.repeat || f.reminders)) {
       const it = open.item;
-      if (it.bill) {
-        if (f.time) it.time = rule.time;
-        if (f.reminders) it.bill = { ...it.bill, before: remDays(rule.reminders) };
-      } else {
-        if (f.repeat) { it.repeat = rule.repeat; it.interval = rule.interval; it.weekdays = rule.weekdays; it.date = rule.date || it.date || dayAt(now, this.tz); }
-        else if (f.date) { it.date = rule.date; it.repeat = 'none'; it.weekdays = []; }
-        if (f.time) { it.time = rule.time; it.endTime = rule.endTime; if (!it.date) it.date = rule.date || dayAt(now, this.tz); }
-        if (f.reminders) it.reminders = rule.reminders;
-      }
+      if (f.repeat) { it.repeat = rule.repeat; it.interval = rule.interval; it.weekdays = rule.weekdays; it.date = rule.date || it.date || dayAt(now, this.tz); }
+      else if (f.date) { it.date = rule.date; it.repeat = 'none'; it.weekdays = []; }
+      if (f.time) { it.time = rule.time; it.endTime = rule.endTime; if (!it.date) it.date = rule.date || dayAt(now, this.tz); }
+      if (f.reminders) it.reminders = rule.reminders;
       open.item = cleanItem(it);
       this.track('draft:' + open.id, userMid);
       await this.dropMessage(open.mid, 'draft:' + open.id);
@@ -803,7 +854,7 @@ export class ReminderHub extends DurableObject {
     const s = this.s, c = this.pick(itemId, origin);
     if (!c) return null;
     if (s.snoozeAwait?.itemId === itemId) s.snoozeAwait = null;
-    this.patchPlan(c, donePatch(c.item, 'done', dayAt(Date.now(), this.tz)));
+    this.patchPlan(c, { status: 'done' });
     await this.save('cal', 'events', 'seq', 'snoozeAwait');
     await this.schedule();
     return c.item.title;
@@ -820,7 +871,7 @@ export class ReminderHub extends DurableObject {
       if (!item || !this.pick(a, b)) { await answer('Bu plan artık yok'); return this.dropMessage(cb.message.message_id); }
       const already = statusOf(item, b) === 'done';
       if (!already) await this.markDone(a, b);
-      await answer(already ? 'Zaten tamamlanmış' : item.bill ? `${item.bill.auto ? 'Çekildi' : 'Ödendi'} ✓` : 'Tamamlandı ✓');
+      await answer(already ? 'Zaten tamamlanmış' : 'Tamamlandı ✓');
       const origin = item.repeat === 'none' ? '' : b;
       this.track(a, cb.message.message_id, origin);
       return this.purge(a, item.repeat === 'none' ? null : b);
@@ -829,7 +880,7 @@ export class ReminderHub extends DurableObject {
     if (k === 'e' || k === 'w' || k === 'b' || k === 'z') {
       const now = Date.now(), mid = cb.message.message_id, plan = this.pick(a, b);
       if (!this.pending(plan)) { await answer(plan ? 'Zaten tamamlanmış' : 'Bu plan artık yok'); return this.dropMessage(mid, a); }
-      this.track(a, mid, plan.tro, 'r', Boolean(cb.message.photo));
+      this.track(a, mid, plan.tro, 'r');
       if (k === 'z') {
         const min = Number(c);
         if (!(min > 0 && min <= MAX_MINUTES)) return answer('Süre geçersiz');
@@ -899,6 +950,9 @@ export class ReminderHub extends DurableObject {
     for (const z of s.snooze) next = Math.min(next, z.due);
     const dg = this.nextDigest(now);
     if (dg) next = Math.min(next, dg);
+    for (const j of this.prayersAt(now)) next = Math.min(next, j.due);
+    // Vakitler henüz alınamadıysa kısa aralıkla yeniden dene
+    if (prayerPlace(s.cal.prefs.prayer) && daysAhead(s.vakit?.days, now) < 2) next = Math.min(next, now + 5 * MINUTE + 1000);
     next = Math.min(next, now + 6 * 86400000);
     await this.store.setAlarm(Math.max(next, now + minDelay));
     s.stat.next = jobs.length ? jobs[0].due : null; // sıradaki hatırlatmanın gönderileceği an
@@ -911,26 +965,23 @@ export class ReminderHub extends DurableObject {
     if (s.paused || !s.profile) return;
     const chat = s.profile.chatId;
     let failed = false;
-    const deliver = async (key, text, markup, itemId = '', origin = '', kind = '', photo = '') => {
+    const deliver = async (key, text, markup, itemId = '', origin = '', kind = '') => {
       try {
-        let m = null, asPhoto = false;
-        if (photo) {
-          try { m = await this.sendPhoto(chat, photo, text, markup); asPhoto = true; }
-          catch (e) { if (/403|blocked|chat not found/i.test(e.message)) throw e; console.log('photo', e.message); }
-        }
-        if (!m) m = await send(this.env, chat, text, markup);
-        if (itemId) this.track(itemId, m?.message_id, origin, kind, asPhoto);
+        const m = await send(this.env, chat, text, markup);
+        if (itemId) this.track(itemId, m?.message_id, origin, kind);
         s.sent[key] = now;
         s.stat.send = now;
         s.stat.error = '';
         delete s.tries[key];
         // Yenisi ulaştıktan sonra eskisi silinir; gönderim düşerse sohbet boş kalmaz.
         if (itemId && kind === 'r') await this.dropReminders(itemId, origin, m?.message_id);
+        return m?.message_id || 0;
       } catch (e) {
         failed = true;
         s.stat.error = String(e.message).slice(0, 200);
         s.tries[key] = (s.tries[key] || 0) + 1;
         if (s.tries[key] >= 3 || /403|blocked|chat not found/i.test(e.message)) { s.sent[key] = now; delete s.tries[key]; }
+        return 0;
       }
     };
     const today = dayAt(now, this.tz);
@@ -946,10 +997,11 @@ export class ReminderHub extends DurableObject {
       const c = this.pick(j.itemId, j.origin);
       if (!this.pending(c)) { s.sent[j.id] = now; continue; }
       if ((snoozeOf(c.o)?.until || 0) > now + 5000) continue;
-      // Faturada o dönemin tutarı mesajda, fotoğrafı (tik açıksa) mesajın kendisinde
-      const photo = c.item.bill && c.item.bill.tgPhoto !== false && c.o.photo && s.photos[c.o.photo] ? c.o.photo : '';
-      await deliver(j.id, reminderMessage({ ...j, amount: c.o.amount }, today) + this.upcoming(c, now), reminderButtons(j.itemId, j.origin, { bill: j.bill }), j.itemId, c.tro, 'r', photo);
+      await deliver(j.id, reminderMessage(j, today) + this.upcoming(c, now), reminderButtons(j.itemId, j.origin), j.itemId, c.tro, 'r');
     }
+    // Saat bilgisi elde varsa ağ beklenmez; tazeleme gönderimlerden sonraya kalır.
+    if (!s.vakit?.days[dayAt(now, PRAYER_TZ)]) await this.ensureVakit(now);
+    await this.sendPrayers(now, deliver);
     for (const z of s.snooze.filter(x => x.test && x.due <= now + 5000)) {
       await deliver('z:' + z.id, '🔔 <b>Deneme hatırlatması</b>\nUygulama kapalıyken de buraya gelir.');
       if (s.sent['z:' + z.id]) s.snooze = s.snooze.filter(x => x.id !== z.id);
@@ -961,7 +1013,9 @@ export class ReminderHub extends DurableObject {
       if (s.sent['digest:' + today]) s.digestDay = today;
     }
     for (const [k, t] of Object.entries(s.sent)) if (t < now - 3 * 86400000) delete s.sent[k];
-    await this.save('sent', 'snooze', 'digestDay', 'stat', 'tries', 'msgs', 'photos');
+    await this.save('sent', 'snooze', 'digestDay', 'stat', 'tries', 'msgs');
+    await this.ensureVakit(now);
     await this.schedule(failed ? 60000 : 1000);
+    await this.fillVerses();
   }
 }

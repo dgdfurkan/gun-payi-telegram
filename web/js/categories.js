@@ -1,5 +1,3 @@
-import { BILL_TYPES } from './bills.js';
-
 // Plan başlığından ikon/kategori tahmini. Hem uygulama (ikon) hem bot (emoji) kullanır.
 // "=" ile başlayan sözcük tam eşleşir ("ara" ≠ "araba"); diğerleri kök olarak ek alabilir.
 export const CATS = {
@@ -47,5 +45,5 @@ export function detectCat(title = '') {
   if (SHOP_TAIL.test(s)) return 'shop';
   return '';
 }
-export const catOf = item => (item?.icon && CATS[item.icon] ? item.icon : item?.bill ? BILL_TYPES[item.bill.type]?.cat || 'pay' : detectCat(item?.title));
+export const catOf = item => (item?.icon && CATS[item.icon] ? item.icon : detectCat(item?.title));
 export const emojiOf = item => CATS[catOf(item)]?.emoji || (item?.time ? '⏰' : '•');

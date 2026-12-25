@@ -1,6 +1,6 @@
 # İstekler ve kapsam
 
-Güncellik: **22 Kasım 2026**. Son istek, eski briefteki çelişen tercihin önüne geçer. Eski istek ve kararların kaydı `docs/history/` altındadır.
+Güncellik: **25 Aralık 2026**. Son istek, eski briefteki çelişen tercihin önüne geçer. Eski istek ve kararların kaydı `docs/history/` altındadır.
 
 ## Çekirdek
 
@@ -32,6 +32,20 @@ Güncellik: **22 Kasım 2026**. Son istek, eski briefteki çelişen tercihin ön
 | Token/ID ile uğraşmadan bağlansın (JetBarcode gibi) | Varsayılan bot; "Telegram'a bağlan" → Başlat. |
 | Widget, şarj yemeden | iOS Kısayollar widget'ı → `/api/quick`. Uygulama açılmaz. |
 | Telegram'dan ekleme | Yazı ve sesli mesaj; komutlar; hatırlatmada Tamamlandı/Ertele. |
+
+## Yalnız hatırlatıcı ve namaz vakitleri (25 Aralık)
+
+Aşağıdaki bölümlerde geçen fatura istekleri artık Cep Payı'nda; Gün Payı'nda karşılıkları kaldırıldı.
+
+| İstek | Karşılık |
+| --- | --- |
+| Faturalar Gün Payı'ndan tamamen kalksın, aktif faturalarım kendiliğinden silinsin | Ekran, türler, fotoğraf ve hatırlatmalar kalktı; kayıtlar telefonda ilk açılışta, sunucuda ilk çalışmada silinir. Gizli kopya 30 gün telefonda durur. |
+| Namaz vakti hatırlatması, başta kapalı, isteyen açsın | Ayarlar → Namaz vakitleri, varsayılan kapalı. |
+| İl ve ilçe açılır listeyle seçilsin | 81 il, 973 ilçe, iPhone'un kendi listesi. |
+| Girince mi, 5 dk önce mi; süreler seçilebilsin | Vakit başına girince, 5–60 dk önce ve özel süre; birden fazla seçilir. |
+| Her vaktin kendi ikonu | Altı ayrı simge ve renk; Telegram mesajında emojisi. |
+| Günlük, haftalık, aylık tabloda görünmesin, ayrı ve göz yormayan yer | Kendi sayfası; plan listelerine ve özete girmez. |
+| İstersem yanında ayet: API'den, besmeleyle, doğru Arapça, Türkçesi satır satır | Vakit başına "Ayet de gelsin" tiki, varsayılan kapalı. |
 
 ## Hatırlatma ve faturalar (22 Kasım)
 

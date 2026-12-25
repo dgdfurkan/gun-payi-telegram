@@ -1,6 +1,5 @@
-// Hatırlatma zamanlaması: plan, tekrar, erteleme ve fatura dönemleri tek yerden hesaplanır.
-import { TZ_DEFAULT, MINUTE, DAY_MS, dayAdd, dayAt, hmAt, daysBetween, addMonths, monthKey, monthsBetween, zonedMs } from './dates.js';
-import { cycleDays, isCycle } from './bills.js';
+// Hatırlatma zamanlaması: plan, tekrar ve erteleme tek yerden hesaplanır.
+import { TZ_DEFAULT, MINUTE, DAY_MS, dayAdd, dayAt, hmAt, daysBetween, addMonths, zonedMs } from './dates.js';
 import { ALL_DAY, activeOn, occurrence, cleanNag, monthRem, remDue } from './core.js';
 
 const GRACE = 30 * MINUTE;       // kaçan iş bu kadar geç de olsa gider
@@ -12,10 +11,10 @@ export const schedKey = o => `${o.date || ''}T${o.time || ''}`;
 export const makeSnooze = (o, until, at) => ({ until, at, for: schedKey(o) });
 export const snoozeOf = o => (o.snooze && o.snooze.for === schedKey(o) ? o.snooze : null);
 // Plan saati geçtikten sonra (ya da plan saatinin ötesine) ertelenen plan o ana taşınmış sayılır.
-// Daha erkene ertelenen yalnız bir ön hatırlatmadır. Faturanın günleri değişmez.
+// Daha erkene ertelenen yalnız bir ön hatırlatmadır.
 export function movedTo(o, prefs) {
   const z = snoozeOf(o);
-  if (!z || o.bill) return null;
+  if (!z) return null;
   if (!o.date) return z.until;
   return z.until >= zonedMs(o.date, baseTime(o, prefs), prefs?.timeZone || TZ_DEFAULT) ? z.until : null;
 }
@@ -24,13 +23,6 @@ export function movedTo(o, prefs) {
 function originsOf(item, rem, nag, lo, hi, tz) {
   if (item.repeat === 'none') return item.date ? [item.date] : item.snooze ? [''] : [];
   const out = new Set(Object.keys(item.exceptions || {}));
-  if (item.bill) {
-    const { before, after } = item.bill;
-    const first = addMonths(monthKey(dayAdd(dayAt(lo, tz), -Math.max(0, ...after))), -1);
-    const last = monthKey(dayAdd(dayAt(hi, tz), Math.max(0, ...before)));
-    for (let i = 0, n = monthsBetween(first, last); i <= n; i++) out.add(addMonths(first, i));
-    return [...out].filter(k => isCycle(item, k));
-  }
   const range = (from, to) => { for (let i = 0, n = daysBetween(from, to); i <= n; i++) out.add(dayAdd(from, i)); };
   for (const v of rem) {
     const m = monthRem(v);
@@ -47,11 +39,11 @@ export function jobsFor(items, prefs, now = Date.now(), days = 8) {
   const out = new Map();
   for (const item of items) {
     if (item.repeat === 'none' && item.status && item.status !== 'pending') continue;
-    const nag = item.bill ? null : cleanNag(item.nag);
+    const nag = cleanNag(item.nag);
     // Saatsiz plan yalnız hatırlatma istendiyse bildirir. Tekrar varken plan anında da haber verilir.
     const hasTime = item.time || Object.values(item.exceptions || {}).some(ex => ex.time);
     const list = item.reminders ?? (hasTime ? defaults : []);
-    const rem = item.bill ? [] : nag ? [...new Set([...list, 0])] : list;
+    const rem = nag ? [...new Set([...list, 0])] : list;
     for (const origin of originsOf(item, rem, nag, lo, hi, tz)) {
       const o = occurrence(item, origin);
       if (o.status !== 'pending' && o.status !== undefined) continue;
@@ -64,19 +56,14 @@ export function jobsFor(items, prefs, now = Date.now(), days = 8) {
         const id = `${prefix}:${key}`;
         if (out.has(id)) return;
         out.set(id, {
-          id, itemId: o.id, origin, title: o.title, icon: o.icon || '', bill: o.bill || null, end: o.end || '', start, due,
+          id, itemId: o.id, origin, title: o.title, icon: o.icon || '', start, due,
           date: moved ? dayAt(moved, tz) : o.date, time: moved ? hmAt(moved, tz) : o.time, nag: k, nagTotal: nag?.times || 0,
         });
       };
       // Ertelenen ana kadar (o an dahil) hiçbir eski hatırlatma çalmaz.
       const quiet = due => Boolean(z) && due <= z.until;
 
-      if (o.bill) {
-        for (const d of cycleDays(o.bill, origin)) {
-          const due = zonedMs(d, time, tz);
-          if (!quiet(due)) add(`b${d}`, due);
-        }
-      } else if (start !== null && !moved) {
+      if (start !== null && !moved) {
         // Saati istisnayla silinmiş gerçekleşme varsayılan hatırlatmayı almaz.
         const own = !o.time && item.reminders == null && !nag ? [] : rem;
         if (start + (nag ? nag.every * nag.times * MINUTE : 0) >= now - START_GRACE) {

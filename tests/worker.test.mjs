@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import worker, { ReminderHub } from '../worker/index.js';
 import { webhookSecret } from '../worker/hub.js';
 import { nextLine } from '../worker/telegram.js';
-import { clockAt, fromMin, zonedMs, dayAt, hmAt, cleanItem, patchOccurrence, donePatch, makeSnooze } from '../web/js/core.js';
+import { BESMELE, VERSES, readVerse, sureName } from '../worker/ayet.js';
+import { readEzan, readDiyanet, cleanDays, fetchDays } from '../worker/vakit.js';
+import { MONTHS, dayAdd, cleanPrefs, clockAt, fromMin, zonedMs, dayAt, hmAt, cleanItem, patchOccurrence, makeSnooze } from '../web/js/core.js';
 import { applyEvent } from '../web/js/store.js';
 import { existsSync } from 'node:fs';
 
@@ -18,6 +20,7 @@ class Storage {
     else this.m.set(k, structuredClone(v));
   }
   async delete(k) { for (const x of [k].flat()) this.m.delete(x); }
+  async list({ prefix = '' } = {}) { return new Map([...this.m].filter(([k]) => k.startsWith(prefix))); }
   async setAlarm(t) { this.alarm = t; }
   async deleteAlarm() { this.alarm = null; }
   async deleteAll() { this.m.clear(); }
@@ -46,13 +49,14 @@ function setup({ ai = true } = {}) {
   let nextMid = 100, t;
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
+    if (!u.includes('api.telegram.org')) return outside(t, u);
     if (u.includes('/file/bot')) return new Response(new Uint8Array([1, 2, 3]));
     const method = u.split('/').pop();
-    const body = init.body instanceof FormData ? Object.fromEntries(init.body) : init.body ? JSON.parse(init.body) : {};
-    if (method === 'sendPhoto' && t.failPhoto) { calls.push({ method, body, failed: true }); return new Response(JSON.stringify({ ok: false, description: 'Bad Request: wrong file' })); }
-    const id = method === 'sendMessage' || method === 'sendPhoto' ? ++nextMid : undefined;
+    const body = init.body ? JSON.parse(init.body) : {};
+    if (method === 'sendMessage' && t.failSend) { calls.push({ method, body }); return new Response(JSON.stringify({ ok: false, description: 'Internal Server Error' })); }
+    const id = method === 'sendMessage' ? ++nextMid : undefined;
     calls.push({ method, body, id });
-    const result = { getMe: { username: 'GunPayiBot', first_name: 'Gün Payı' }, getFile: { file_path: 'voice/a.oga' }, sendMessage: { message_id: id }, sendPhoto: { message_id: id, photo: [{ file_id: 'kucuk' }, { file_id: 'F' + id }] } }[method] ?? true;
+    const result = { getMe: { username: 'GunPayiBot', first_name: 'Gün Payı' }, getFile: { file_path: 'voice/a.oga' }, sendMessage: { message_id: id } }[method] ?? true;
     return new Response(JSON.stringify({ ok: true, result }));
   };
   const call = (path, { method = 'POST', body, auth, headers = {} } = {}) => worker.fetch(new Request('https://gp.example.dev' + path, {
@@ -61,10 +65,29 @@ function setup({ ai = true } = {}) {
   const hook = async (update, secret) => worker.fetch(new Request('https://gp.example.dev/telegram/webhook', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': secret ?? await webhookSecret(env) }, body: JSON.stringify(update),
   }), env);
-  t = { env, hubs, calls, call, hook, failPhoto: false };
+  t = { env, hubs, calls, call, hook, out: [], down: new Set(), failSend: false };
   return t;
 }
 
+// Vakit ve ayet servislerinin sahte yanıtı. t.down: yanıt vermeyen servisler, t.out: dışarı giden istekler
+const VAKIT = ['06:48', '08:20', '13:09', '15:27', '17:48', '19:14'];
+function outside(t, u) {
+  t.out.push(u);
+  const url = new URL(u);
+  if ([...t.down].some(d => url.host.includes(d))) return new Response('error code: 1015', { status: 429 });
+  const days = Array.from({ length: 32 }, (_, i) => dayAdd(dayAt(Date.now(), 'Europe/Istanbul'), i - 1));
+  if (url.host === 'ezanvakti.emushaf.net') return new Response(JSON.stringify(days.map(d => ({ MiladiTarihKisa: d.split('-').reverse().join('.'), Imsak: VAKIT[0], Gunes: VAKIT[1], Ogle: VAKIT[2], Ikindi: VAKIT[3], Aksam: VAKIT[4], Yatsi: VAKIT[5] }))));
+  if (url.host === 'namazvakitleri.diyanet.gov.tr') return new Response(days.map(d => `<tr>\n <td>${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]} ${d.slice(0, 4)} Cuma</td>\n <td>16 Recep 1448</td>\n ${VAKIT.map(x => `<td>${x}</td>`).join('\n ')}\n</tr>`).join('\n'));
+  if (url.host === 'api.alquran.cloud') {
+    const sure = +url.pathname.split('/')[3], from = +url.searchParams.get('offset') + 1, n = +url.searchParams.get('limit');
+    const ayahs = f => Array.from({ length: n }, (_, i) => ({ numberInSurah: from + i, text: f(from + i) }));
+    return Response.json({ code: 200, data: [
+      { number: sure, numberOfAyahs: 300, edition: { identifier: 'quran-simple' }, ayahs: ayahs(a => (a === 1 && sure !== 1 ? BESMELE + ' ' : '') + `آية ${sure}:${a}`) },
+      { number: sure, numberOfAyahs: 300, edition: { identifier: 'tr.diyanet' }, ayahs: ayahs(a => `Meal ${sure}:${a} <b>`) },
+    ] });
+  }
+  throw Error('beklenmeyen istek: ' + u);
+}
 let updateId = 1;
 const message = (text, extra = {}) => ({ update_id: updateId++, message: { message_id: updateId, chat: { id: 42, type: 'private' }, from: { id: 42, first_name: 'Furkan' }, text, ...extra } });
 
@@ -118,11 +141,11 @@ test('Telegram serbest metni önce taslak olur, Ekle ile plana girer', async () 
   assert.match(draft.body.text, /📞 <b>Babaannemi ara<\/b>/);
   assert.match(draft.body.text, /Her Cuma/);
   assert.match(draft.body.text, /10, 15 dk önce/);
-  let sync = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  let sync = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   assert.equal(sync.ok, true, 'taslak onaylanmadan plan eklenmez');
   await press(t, btn(draft, 'Ekle'));
   assert.match(lastSent(t).body.text, /✅/);
-  sync = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  sync = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   assert.equal(sync.events.length, 1);
   const item = sync.events[0].item;
   assert.deepEqual(item.weekdays, [5]);
@@ -154,7 +177,7 @@ test('taslak düğmelerle ve yazarak düzeltilir', async () => {
   assert.match(fixed.body.text, /Yarın/);
   assert.match(fixed.body.text, /🕐 10:00/);
   await press(t, btn(fixed, 'Ekle'));
-  const sync = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  const sync = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   assert.equal(sync.events[0].item.time, '10:00');
   assert.equal(sync.events[0].item.repeat, 'none');
   await t.hook(message('Kitap oku'));
@@ -186,7 +209,7 @@ test('taslakta menüye girince yazılan metin o alana uygulanır', async () => {
   await t.hook(message('20 Aralık 2027'));
   assert.match(lastSent(t).body.text, /20 Aralık/);
   await press(t, btn(lastSent(t), 'Ekle'));
-  const sync = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  const sync = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   const it = sync.events[0].item;
   assert.equal(it.title, 'Akşam koşusu');
   assert.equal(it.date, '2027-12-20');
@@ -220,7 +243,7 @@ test('sohbet temizliği: eklenince ara mesajlar, bitince plan kartı silinir', a
   assert.ok(gone.includes(userMsg.message.message_id), 'kullanıcının mesajı silinir');
   assert.ok(gone.includes(typed.message.message_id), 'yazılan düzeltme silinir');
   assert.ok(!gone.includes(card), 'plan kartı kalır');
-  const first = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  const first = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   const item = first.events[0].item;
   await t.call('/api/sync', { auth, body: { proto: 3, cursor: first.cursor, items: [item], prefs: {} } });
   await t.call('/api/sync', { auth, body: { proto: 3, cursor: first.cursor, items: [{ ...item, status: 'done' }], prefs: {} } });
@@ -247,7 +270,7 @@ test('saatsiz metin yapılacaklara düşer, not komutu not olur', async () => {
   await t.hook(message('Ekmek al'));
   await press(t, btn(lastSent(t), 'Ekle'));
   await t.hook(message('/not Widget fikri'));
-  const sync = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  const sync = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   assert.equal(sync.events[0].item.date, '');
   assert.equal(sync.events[1].type, 'note');
   assert.equal(sync.events[1].note.text, 'Widget fikri');
@@ -367,7 +390,7 @@ test('taslakta tekrar hatırlatma düğmeyle ve yazarak seçilir', async () => {
   await t.hook(message('yarım saat arayla 2 kez'));
   assert.match(lastSent(t).body.text, /30 dk'da bir · 2 kez/);
   await press(t, btn(lastSent(t), 'Ekle'));
-  const sync = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  const sync = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   assert.deepEqual(sync.events[0].item.nag, { every: 30, times: 2 });
 });
 
@@ -382,7 +405,7 @@ async function world(day, time, items = []) {
   const w = { t, auth, log: [] };
   w.sync = async (change = x => x) => {
     for (let i = 0; i < 4; i++) {
-      const r = await (await t.call('/api/sync', { auth, body: { proto: 4, cursor, items: local, prefs: { timeZone: TZ } } })).json();
+      const r = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor, items: local, prefs: { timeZone: TZ, prayer: w.prayer } } })).json();
       w.res = r;
       assert.equal(r.error, undefined, r.error);
       if (!r.events) { cursor = r.cursor; break; }
@@ -396,7 +419,7 @@ async function world(day, time, items = []) {
   };
   await w.sync();
   w.hub = t.hubs.get('chat:42');
-  const sends = () => t.calls.filter(c => (c.method === 'sendMessage' || c.method === 'sendPhoto') && c.id);
+  const sends = () => t.calls.filter(c => c.method === 'sendMessage' && c.id);
   // Alarm zinciri: kurulan alarm ne zamansa o an çalışır (schedule() da sınanır)
   w.run = async (toDay, toTime) => {
     const end = ist(toDay, toTime);
@@ -405,7 +428,7 @@ async function world(day, time, items = []) {
       at(w.hub.store.alarm);
       const before = sends().length;
       await w.hub.alarm();
-      for (const c of sends().slice(before)) w.log.push({ at: `${dayAt(Date.now(), TZ)} ${hmAt(Date.now(), TZ)}`, text: c.body.text ?? c.body.caption, id: c.id, body: c.body, method: c.method });
+      for (const c of sends().slice(before)) w.log.push({ at: `${dayAt(Date.now(), TZ)} ${hmAt(Date.now(), TZ)}`, text: c.body.text, id: c.id, body: c.body, method: c.method });
     }
     at(end);
   };
@@ -552,51 +575,6 @@ timed('28 gün ve 1 yıl önce de gelir', async () => {
   assert.deepEqual(w.times(), ['2027-03-15 14:00', '2028-02-16 14:00']);
 });
 
-timed('fatura: aralıkta her gün, bitince 3 gün sonra, ödenince susar, sonraki ay yeniden', async () => {
-  const w = await world('2026-11-22', '19:00');
-  await w.t.call('/api/quick', { auth: w.auth, body: { text: "Elektrik faturası her ayın 10'u ile 15'i arası" } });
-  await w.sync();
-  await w.run('2026-12-31', '23:00');
-  assert.deepEqual(w.times(), [10, 11, 12, 13, 14, 15, 18].map(d => `2026-12-${d} 09:00`), 'ödenmezse');
-  assert.equal(w.last().text, '💡 <b>Elektrik faturası</b>\n10–15 Aralık');
-  w.log.length = 0;
-  await w.run('2027-01-12', '10:00');
-  assert.deepEqual(w.times(), [10, 11, 12].map(d => `2027-01-${d} 09:00`));
-  assert.ok(btn(w.last(), 'Ödedim'));
-  await press(w.t, btn(w.last(), 'Ödedim'), w.last().id);
-  assert.equal((await w.sync())[0].exceptions['2027-01-01'].doneOn, '2027-01-12');
-  await w.run('2027-02-09', '23:00');
-  assert.equal(w.log.length, 3, 'ödenince ek hatırlatma da gelmez');
-  await w.run('2027-02-10', '10:00');
-  assert.equal(w.last().at, '2027-02-10 09:00', 'sonraki dönem yeniden başlar');
-});
-
-timed('uygulamada erken ödenen fatura o dönem hiç hatırlatmaz', async () => {
-  const bill = { id: 'b', title: 'Su faturası', date: '2026-12-10', repeat: 'monthly', bill: { type: 'su', from: 10, to: 15, before: [], after: [3] } };
-  const w = await world('2026-11-22', '19:00', [bill]);
-  await w.sync(list => list.map(i => patchOccurrence(i, '2026-12-01', donePatch(i, 'done', '2026-11-22'))));
-  await w.run('2026-12-31', '23:00');
-  assert.equal(w.log.length, 0);
-});
-
-timed('fatura ertelenince o ana kadar susar, sonra günlük düzen sürer', async () => {
-  const bill = { id: 'b', title: 'Doğalgaz faturası', date: '2026-12-10', repeat: 'monthly', bill: { type: 'dogalgaz', from: 10, to: 15, before: [], after: [3] } };
-  const w = await world('2026-12-09', '19:00', [bill]);
-  await w.run('2026-12-10', '10:00');
-  await w.say('2 gün');
-  await w.run('2026-12-31', '23:00');
-  assert.deepEqual(w.times(), ['10 09:00', '12 10:00', '13 09:00', '14 09:00', '15 09:00', '18 09:00'].map(x => '2026-12-' + x));
-});
-
-timed('otomatik çekim: bir gün önce ve o gün', async () => {
-  const w = await world('2026-11-22', '19:00');
-  await w.t.call('/api/quick', { auth: w.auth, body: { text: "Claude faturası her ayın 8'inde çekiliyor" } });
-  await w.sync();
-  await w.run('2026-12-31', '23:00');
-  assert.deepEqual(w.times(), ['2026-12-07 09:00', '2026-12-08 09:00']);
-  assert.ok(btn(w.last(), 'Çekildi'));
-});
-
 timed('kısayola "20 dakika ertele" denince plan eklenmez', async () => {
   const w = await world('2026-11-22', '19:00', [fish()]);
   await w.run('2026-11-22', '20:15');
@@ -617,11 +595,11 @@ timed('5.6\'dan bekleyen erteleme kaybolmaz', async () => {
 });
 
 timed('eski sürüm uygulama yeni alanları silemez', async () => {
-  const bill = { id: 'b', title: 'Kira', date: '2026-12-01', repeat: 'monthly', bill: { type: 'kira', from: 1, to: 1 } };
-  const w = await world('2026-11-22', '19:00', [bill]);
-  const r = await (await w.t.call('/api/sync', { auth: w.auth, body: { cursor: w.hub.s.seq, items: [{ ...bill, bill: undefined }], prefs: {} } })).json();
+  const yearly = fish({ repeat: 'yearly' });
+  const w = await world('2026-11-22', '19:00', [yearly]);
+  const r = await (await w.t.call('/api/sync', { auth: w.auth, body: { cursor: w.hub.s.seq, items: [{ ...yearly, repeat: 'none' }], prefs: {} } })).json();
   assert.match(r.error, /kapatıp yeniden aç/);
-  assert.ok(w.hub.s.cal.items[0].bill);
+  assert.equal(w.hub.s.cal.items[0].repeat, 'yearly');
 });
 
 timed('hatırlatma geldikten sonra tekrarlıya çevrilen plan bozulmaz', async () => {
@@ -647,15 +625,8 @@ test('ekleme sayfası: önbelleğe girmez, güncel açılış görselini verir, 
   for (const [, p] of (html + dark).matchAll(/href="\/(icons\/[^"]+)"/g)) assert.ok(existsSync(new URL('../web/' + p, import.meta.url)), p);
 });
 
-timed('sonraki hatırlatmalar: faturada günler, ertelemede ve uygulamadaki değişiklikte güncellenir', async () => {
-  const bill = { id: 'b', title: 'Elektrik faturası', date: '2026-12-10', repeat: 'monthly', bill: { type: 'elektrik', from: 10, to: 15, before: [], after: [3] } };
-  let w = await world('2026-12-09', '19:00', [bill]);
-  await w.run('2026-12-10', '10:00');
-  assert.equal(w.last().text, '💡 <b>Elektrik faturası</b>\n10–15 Aralık\n🔔 Sonraki: Yarın, 12, 13, 14, 15, 18 Aralık · 09:00');
-  await w.run('2026-12-15', '10:00');
-  assert.equal(w.last().text, '💡 <b>Elektrik faturası</b>\n10–15 Aralık\n🔔 Sonraki: 18 Aralık 09:00', 'tek kalan gün');
-
-  w = await world('2026-11-22', '19:00', [fish({ nag: { every: 10, times: 3 } })]);
+timed('sonraki hatırlatmalar: ertelemede ve uygulamadaki değişiklikte güncellenir', async () => {
+  const w = await world('2026-11-22', '19:00', [fish({ nag: { every: 10, times: 3 } })]);
   await w.run('2026-11-22', '20:10');
   assert.equal(w.last().text, '🐾 <b>Balıkları besle</b>\n20:10\n🔔 Sonraki: 20:20 · 20:30 · 20:40');
   await w.say('1 saat');
@@ -685,7 +656,7 @@ test('"bu hafta hatırlat": taslak zamanı ben seçtim der, Ekle not da düşer,
   await press(t, btn(draft, 'Ekle'));
   const added = lastSent(t);
   assert.match(added.body.text, /📝 Notlara da yazıldı/);
-  const sync = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  const sync = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   const [add, note] = sync.events;
   assert.equal(add.type, 'add');
   assert.match(add.item.time, /^\d\d:\d\d$/);
@@ -704,96 +675,213 @@ test('Kısayol: sürpriz zamanlı plan nota da yazılır', async () => {
   const body = await res.text();
   assert.match(body, /Kombi bakımı/);
   assert.match(body, /Notlara da yazıldı/);
-  const sync = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [], prefs: {} } })).json();
+  const sync = await (await t.call('/api/sync', { auth, body: { proto: 5, cursor: 0, items: [], prefs: {} } })).json();
   assert.deepEqual(sync.events.map(e => e.type), ['add', 'note']);
 });
 
-test('eski uygulama (senkron 2) yeni fatura türünü bozamaz', async () => {
-  const t = setup();
-  const auth = await linked(t);
-  const bill = cleanItem({ id: 'yt', title: 'YouTube Premium', date: '2026-12-05', repeat: 'monthly', bill: { type: 'youtube', from: 5, to: 5, before: [1], after: [], auto: true } });
-  assert.equal(bill.bill.type, 'youtube');
-  const first = await (await t.call('/api/sync', { auth, body: { proto: 3, cursor: 0, items: [bill], prefs: {} } })).json();
-  assert.equal(first.ok, true);
-  const old = await t.call('/api/sync', { auth, body: { proto: 2, cursor: first.cursor, items: [{ ...bill, bill: { ...bill.bill, type: 'diger' } }], prefs: {} } });
-  assert.match(JSON.stringify(await old.json()), /güncellendi/);
-  const plain = cleanItem({ id: 'e', title: 'Elektrik', date: '2026-12-10', repeat: 'monthly', bill: { type: 'elektrik', from: 10, to: 15, before: [], after: [3] } });
-  const t2 = setup();
-  const auth2 = await linked(t2);
-  const ok = await (await t2.call('/api/sync', { auth: auth2, body: { proto: 2, cursor: 0, items: [plain], prefs: {} } })).json();
-  assert.equal(ok.ok, true, 'eski türler eski uygulamada çalışmaya devam eder');
+// ---------- 6.0: faturalar kalktı, namaz vakitleri geldi ----------
+timed('5.x faturaları sunucudan, sohbetten ve kuyruktan kendiliğinden kalkar', async () => {
+  const w = await world('2026-12-09', '19:00', [fish({ date: '2026-12-10' })]);
+  const bill = { id: 'b', title: 'Elektrik', date: '2026-12-10', repeat: 'monthly', weekdays: [], exceptions: { '2026-12-01': { amount: 452.3, photo: 'ph1abc' } }, bill: { type: 'elektrik', from: 10, to: 15, before: [], after: [3] } };
+  const st = w.hub.store, cal = await st.get('cal');
+  delete cal.prefs.prayer; // 5.14 kaydında bu alan yoktu
+  await st.put({
+    cal: { ...cal, items: [...cal.items, bill] }, photos: { ph1abc: { parts: 2 } }, 'ph:ph1abc:0': new Uint8Array(3), 'ph:ph1abc:1': new Uint8Array(3),
+    msgs: { b: [[501, Date.now(), '2026-12-01', 'r', 'p']], 'draft:d1': [[502, Date.now(), '', '']] }, drafts: { d1: { id: 'd1', at: Date.now(), item: { ...bill, id: 'b2' } } },
+    events: [{ type: 'add', item: { ...bill, id: 'b3' }, seq: 7 }, { type: 'patch', id: 'b', origin: '2026-12-01', patch: { status: 'done' }, seq: 8 }, { type: 'note', note: { id: 'n1', text: 'Kalsın', createdAt: '2026-12-09T10:00:00Z' }, seq: 9 }], seq: 9,
+  });
+  w.hub.s = null;
+  await w.hub.alarm();
+  assert.deepEqual(w.hub.s.cal.items.map(i => i.id), ['p1']);
+  assert.deepEqual(w.hub.s.events.map(e => e.type), ['note'], 'not kaybolmaz');
+  assert.deepEqual([...st.m.keys()].filter(k => k.startsWith('ph')), []);
+  assert.deepEqual(w.hub.s.drafts, {});
+  assert.deepEqual(w.t.calls.filter(c => c.method === 'deleteMessage').map(c => c.body.message_id).sort(), [501, 502]);
+  await w.run('2026-12-20', '00:00');
+  assert.deepEqual(w.times(), ['2026-12-10 20:10'], 'fatura artık hatırlatmaz, plan hatırlatır');
+  // Eski uygulamanın yeniden gönderdiği fatura sıradan plana dönüşmez
+  const again = await (await w.t.call('/api/sync', { auth: w.auth, body: { proto: 4, cursor: 9, items: [bill, fish()], prefs: {} } })).json();
+  assert.equal(again.ok, true);
+  assert.deepEqual(w.hub.s.cal.items.map(i => i.id), ['p1']);
 });
 
-timed('fatura dönemi: tutar ve fotoğraf Telegram hatırlatmasında, tik kapalıysa yalnız tutar', async () => {
-  const bill = { id: 'b', title: 'Elektrik faturası', date: '2026-12-10', repeat: 'monthly', bill: { type: 'elektrik', from: 10, to: 15, before: [], after: [3] }, exceptions: { '2026-12-01': { amount: 452.3, photo: 'ph1abc' } } };
-  const w = await world('2026-12-09', '19:00', [bill]);
-  assert.deepEqual(w.res.needPhotos, ['ph1abc'], 'sunucu eksik fotoğrafı ister');
-  const bytes = new Uint8Array(250_000).map((_, i) => i % 251);
-  const b64 = Buffer.from(bytes).toString('base64');
-  const up = await (await w.t.call('/api/photo', { auth: w.auth, body: { id: 'ph1abc', type: 'image/jpeg', data: b64 } })).json();
-  assert.equal(up.ok, true);
-  assert.equal(w.hub.s.photos.ph1abc.parts, 3, '100 KB parçalara bölünür');
-  const stray = await w.t.call('/api/photo', { auth: w.auth, body: { id: 'baskaph', type: 'image/jpeg', data: b64 } });
-  assert.equal(stray.status, 400, 'faturaya bağlı olmayan fotoğraf alınmaz');
-  await w.sync();
-  assert.equal(w.res.needPhotos, undefined, 'yüklenince bir daha istenmez');
+const vakit = (x = {}, place = {}) => ({ on: true, il: 'İstanbul', ilce: 'Kadıköy', ...place, vakits: Object.fromEntries(['imsak', 'gunes', 'ogle', 'ikindi', 'aksam', 'yatsi'].map(k => [k, { on: false, ...x[k] }])) });
+async function prayerWorld(day, time, prayer, items) {
+  const w = await world(day, time, items);
+  w.set = async p => { w.prayer = p; await w.sync(); };
+  await w.set(prayer);
+  return w;
+}
 
-  await w.run('2026-12-10', '10:00');
-  const first = w.last();
-  assert.equal(first.method, 'sendPhoto');
-  assert.match(first.text, /^💡 <b>Elektrik faturası<\/b>\n10–15 Aralık · ₺452,30\n🔔 Sonraki/);
-  assert.ok(first.body.photo instanceof Blob, 'ilk gönderimde dosya yüklenir');
-  assert.equal(first.body.photo.size, 250_000);
-  assert.deepEqual(new Uint8Array(await first.body.photo.arrayBuffer()), bytes, 'parçalar doğru birleşir');
-  assert.match(JSON.parse(first.body.reply_markup).inline_keyboard.flat()[0].text, /Ödedim/);
-
-  await w.run('2026-12-11', '10:00');
-  assert.equal(w.last().method, 'sendPhoto');
-  assert.equal(w.last().body.photo, 'F' + first.id, 'sonra Telegram\'ın verdiği kimlikle, yeniden yüklemeden');
-  assert.ok(deleted(w.t).includes(first.id), 'eski hatırlatma silinir');
-
-  await press(w.t, `e:b:2026-12-01`, w.last().id);
-  const cap = w.t.calls.filter(c => c.method === 'editMessageCaption').at(-1);
-  assert.ok(cap, 'fotoğraflı kart caption ile düzenlenir');
-  assert.match(cap.caption ?? cap.body.caption, /Süreye dokun/);
-  await press(w.t, `b:b:2026-12-01`, w.last().id);
-
-  w.t.failPhoto = true;
-  await w.run('2026-12-12', '10:00');
-  assert.equal(w.last().method, 'sendMessage', 'fotoğraf gitmezse hatırlatma yine gelir');
-  assert.match(w.last().text, /₺452,30/);
-  w.t.failPhoto = false;
-
-  await w.sync(list => list.map(i => cleanItem({ ...i, bill: { ...i.bill, tgPhoto: false } })));
-  assert.deepEqual(w.hub.s.photos, {}, 'tik kapanınca sunucudaki kopya silinir');
-  assert.equal([...w.hub.store.m.keys()].filter(k => k.startsWith('ph:')).length, 0);
-  await w.run('2026-12-13', '10:00');
-  assert.equal(w.last().method, 'sendMessage');
-  assert.match(w.last().text, /10–15 Aralık · ₺452,30/);
-
-  await w.sync(list => list.map(i => cleanItem({ ...i, bill: { ...i.bill, tgPhoto: true } })));
-  assert.deepEqual(w.res.needPhotos, ['ph1abc'], 'tik açılınca yeniden istenir');
-  await press(w.t, btn(w.last(), 'Ödedim'), w.last().id);
-  await w.sync();
-  assert.equal(w.res.needPhotos, undefined, 'ödenen dönemin fotoğrafı istenmez');
+timed('vakit: varsayılan kapalı, hiçbir servise istek gitmez', async () => {
+  const w = await world('2026-12-24', '12:00');
+  assert.equal(w.hub.s.cal.prefs.prayer.on, false);
+  await w.run('2026-12-26', '12:00');
+  assert.deepEqual([w.log.length, w.t.out.length], [0, 0]);
 });
 
-test('eski uygulama (senkron 3) dönem tutarını ve fotoğrafı silemez', async () => {
+timed('vakit: 5 dk kala ve girince gelir, sohbette yalnız sonuncusu kalır', async () => {
+  const w = await prayerWorld('2026-12-24', '12:00', vakit({ ikindi: { on: true, rem: [0, 5] }, aksam: { on: true, rem: [0] } }));
+  await w.run('2026-12-24', '15:25');
+  assert.deepEqual([w.last().at, w.last().text], ['2026-12-24 15:22', '🌤 <b>İkindiye 5 dakika kaldı</b>\n15:27 · Kadıköy']);
+  await w.run('2026-12-24', '23:59');
+  assert.deepEqual(w.times(), ['15:22', '15:27', '17:48'].map(x => '2026-12-24 ' + x));
+  assert.equal(w.log[1].text, '🌤 <b>İkindi vakti girdi</b>\n15:27 · Kadıköy');
+  assert.equal(w.log[2].text, '🌇 <b>Akşam vakti girdi</b>\n17:48 · Kadıköy');
+  assert.equal(w.log[2].body.reply_markup, undefined);
+  const gone = w.t.calls.filter(c => c.method === 'deleteMessage').map(c => c.body.message_id);
+  assert.deepEqual(gone, [w.log[0].id, w.log[1].id], 'yenisi gelince sade vakit mesajı kalkar');
+  await w.run('2026-12-27', '00:00');
+  assert.equal(w.log.length, 9, 'her gün üç hatırlatma');
+  assert.ok(!w.t.out.some(u => u.includes('alquran')), 'ayet seçilmediyse ayet servisine gidilmez');
+  assert.equal(w.t.out.length, 1, 'aylık vakit tek istekle alınır');
+  assert.equal(w.t.out[0], 'https://ezanvakti.emushaf.net/vakitler/9541', 'yalnız yer numarası gider');
+});
+
+timed('vakit: ay boyunca kesilmez, veri bitmeden kendini tazeler', async () => {
+  const w = await prayerWorld('2026-12-24', '12:00', vakit({ ogle: { on: true, rem: [0] } }));
+  await w.run('2027-02-24', '12:00');
+  assert.equal(w.log.length, 62);
+  assert.ok(w.t.out.length >= 3 && w.t.out.length < 30, String(w.t.out.length));
+});
+
+timed('vakit: ayet yalnız istenen vakitte, besmeleyle ve en son hatırlatmada gelir', async () => {
+  const w = await prayerWorld('2026-12-24', '12:00', vakit({ ogle: { on: true, rem: [0] }, ikindi: { on: true, rem: [15, 5], ayet: true }, aksam: { on: true, rem: [0, 5], ayet: true } }));
+  assert.equal(w.hub.s.ayet.ready.length, 6, 'bir günlük ayet önceden hazır');
+  w.t.down.add('alquran'); // servis sonradan düşse de ayet gelir
+  await w.run('2026-12-24', '23:00');
+  const verse = w.log.map(x => x.text.includes(BESMELE));
+  assert.deepEqual([w.times().map(x => x.slice(11)), verse], [['13:09', '15:12', '15:22', '17:43', '17:48'], [false, false, true, false, true]]);
+  const [head, bes, ...rest] = w.log[2].text.split('\n\n');
+  assert.equal(head, '🌤 <b>İkindiye 5 dakika kaldı</b>\n15:27 · Kadıköy');
+  assert.equal(bes, `${BESMELE}\n<i>Rahman ve Rahim olan Allah’ın adıyla</i>`);
+  assert.match(rest[0], /^آية \d+:\d+\nMeal \d+:\d+ &lt;b&gt;$/, 'önce Arapça, altında Türkçe');
+  assert.match(rest.at(-1), /^📖 <i>.+ suresi.* · Diyanet meali<\/i>$/);
+  assert.equal(w.log[2].text.split(BESMELE).length, 2, 'besmele bir kez');
+  const gone = w.t.calls.filter(c => c.method === 'deleteMessage').map(c => c.body.message_id);
+  assert.ok(!gone.includes(w.log[2].id) && !gone.includes(w.log[4].id), 'ayetli mesaj okunmak için kalır');
+});
+
+timed('vakit: ayet servisi hiç yanıt vermezse hatırlatma ayetsiz ama vaktinde gelir', async () => {
+  const w = await world('2026-12-24', '12:00');
+  w.t.down.add('alquran');
+  w.prayer = vakit({ ikindi: { on: true, rem: [0], ayet: true } });
+  await w.sync();
+  await w.run('2026-12-24', '16:00');
+  assert.deepEqual(w.log.map(x => [x.at, x.text]), [['2026-12-24 15:27', '🌤 <b>İkindi vakti girdi</b>\n15:27 · Kadıköy']]);
+  w.t.down.clear();
+  await w.run('2026-12-25', '16:00');
+  assert.ok(w.last().text.includes(BESMELE), 'servis dönünce ayet de döner');
+});
+
+timed('vakit: ayetler tükenene kadar tekrar etmez', async () => {
+  const w = await prayerWorld('2026-12-24', '12:00', vakit({ ogle: { on: true, rem: [0], ayet: true } }));
+  const seen = [];
+  for (let i = 0; i < VERSES.length; i++) { const v = await w.hub.takeVerse(); seen.push(v.ref); if (w.hub.s.ayet.ready.length < 3) await w.hub.fillVerses(); }
+  assert.equal(new Set(seen).size, VERSES.length);
+});
+
+timed('vakit: ilk kaynak düşerse Diyanet sayfası, ikisi de düşerse yeniden deneme', async () => {
+  const w = await world('2026-12-24', '12:00', [fish({ date: '2026-12-24', time: '12:10' })]);
+  w.t.down.add('emushaf'); w.t.down.add('diyanet');
+  w.prayer = vakit({ ikindi: { on: true, rem: [0] } });
+  await w.sync();
+  await w.run('2026-12-24', '12:30');
+  assert.deepEqual(w.times(), ['2026-12-24 12:10'], 'vakit alınamasa da planlar aksamaz');
+  w.t.down.delete('diyanet');
+  await w.run('2026-12-24', '16:00');
+  assert.equal(w.last().at, '2026-12-24 15:27');
+  assert.ok(w.t.out.length < 40, 'kaynak düşükken aralıklı denenir: ' + w.t.out.length);
+});
+
+timed('vakit: ayar açılınca geçmiş vakit için mesaj gelmez, gönderim düşerse yeniden dener', async () => {
+  const w = await prayerWorld('2026-12-24', '15:30', vakit({ ikindi: { on: true, rem: [0] }, aksam: { on: true, rem: [0, 180], ayet: true } }));
+  await w.run('2026-12-24', '17:00');
+  assert.equal(w.log.length, 0, 'üç dakika önce giren ikindi ve geçmiş "3 saat kala" sessiz');
+  w.t.failSend = true;
+  await w.run('2026-12-24', '17:48');
+  w.t.failSend = false;
+  await w.run('2026-12-24', '18:30');
+  assert.deepEqual(w.times(), ['2026-12-24 17:49']);
+  assert.ok(w.last().text.includes(BESMELE), 'düşen gönderimin ayeti kaybolmaz');
+});
+
+timed('vakit: kapatınca ve duraklatınca susar, planlara ve sabah özetine karışmaz', async () => {
+  const w = await prayerWorld('2026-12-24', '12:00', vakit({ ikindi: { on: true, rem: [0] }, aksam: { on: true, rem: [0] } }));
+  await w.run('2026-12-24', '15:30');
+  await w.say('/bugun');
+  assert.doesNotMatch(w.t.calls.at(-1).body.text, /İkindi|Akşam/);
+  await w.say('10 dakika ertele');
+  assert.match(w.t.calls.filter(c => c.method === 'sendMessage').at(-1).body.text, /Ertelenecek bir hatırlatma yok/, 'vakit mesajı plan sanılmaz');
+  await w.t.call('/api/pause', { auth: w.auth, body: { paused: true } });
+  await w.run('2026-12-24', '20:00');
+  await w.t.call('/api/pause', { auth: w.auth, body: { paused: false } });
+  await w.set({ ...w.prayer, on: false });
+  assert.ok(w.t.calls.some(c => c.method === 'deleteMessage' && c.body.message_id === w.log[0].id), 'kapatınca sohbetteki vakit mesajı da kalkar');
+  await w.run('2026-12-26', '20:00');
+  assert.equal(w.log.length, 1);
+  assert.equal(w.hub.s.vakit, null);
+});
+
+timed('vakit: eski uygulama ayarı silemez, deneme mesajı seçime uyar', async () => {
+  const w = await prayerWorld('2026-12-24', '12:00', vakit({ ikindi: { on: true, rem: [0], ayet: true }, yatsi: { on: true, rem: [0] } }));
+  const old = await (await w.t.call('/api/sync', { auth: w.auth, body: { proto: 4, cursor: 0, items: [], prefs: {} } })).json();
+  assert.match(old.error, /kapatıp yeniden aç/);
+  assert.equal(w.hub.s.cal.prefs.prayer.on, true);
+  const a = await (await w.t.call('/api/vakit-test', { auth: w.auth, body: { key: 'ikindi' } })).json();
+  assert.deepEqual(a, { ok: true, verse: true });
+  const sent = w.t.calls.filter(c => c.method === 'sendMessage').at(-1).body.text;
+  assert.match(sent, /^🌤 <b>İkindi vakti girdi<\/b>\n15:27 · Kadıköy/);
+  assert.match(sent, /<i>Bu bir deneme<\/i>$/);
+  const b = await (await w.t.call('/api/vakit-test', { auth: w.auth, body: { key: 'yatsi' } })).json();
+  assert.equal(b.verse, false);
+  await w.set({ on: true });
+  const c = await w.t.call('/api/vakit-test', { auth: w.auth, body: { key: 'yatsi' } });
+  assert.equal(c.status, 400);
+});
+
+test('vakit adresi: anahtar istemez, yalnız bilinen yeri sorar, aynı yer önbellekten gelir', async () => {
   const t = setup();
-  const auth = await linked(t);
-  const bill = cleanItem({ id: 'e', title: 'Elektrik', date: '2026-12-10', repeat: 'monthly', bill: { type: 'elektrik', from: 10, to: 15, before: [], after: [3] }, exceptions: { '2026-12-01': { amount: 452.3 } } });
-  const first = await (await t.call('/api/sync', { auth, body: { proto: 4, cursor: 0, items: [bill], prefs: {} } })).json();
-  assert.equal(first.ok, true);
-  const old = await t.call('/api/sync', { auth, body: { proto: 3, cursor: first.cursor, items: [{ ...bill, exceptions: {} }], prefs: {} } });
-  assert.match(JSON.stringify(await old.json()), /güncellendi/);
-  const off = cleanItem({ ...bill, exceptions: {}, bill: { ...bill.bill, tgPhoto: false } });
-  const t2 = setup();
-  const auth2 = await linked(t2);
-  await t2.call('/api/sync', { auth: auth2, body: { proto: 4, cursor: 0, items: [off], prefs: {} } });
-  const old2 = await t2.call('/api/sync', { auth: auth2, body: { proto: 3, cursor: 0, items: [{ ...off, bill: { ...off.bill, tgPhoto: true } }], prefs: {} } });
-  assert.match(JSON.stringify(await old2.json()), /güncellendi/, 'kapalı tik de korunur');
-  const plain = cleanItem({ ...bill, exceptions: {} });
-  const t3 = setup();
-  const auth3 = await linked(t3);
-  assert.equal((await (await t3.call('/api/sync', { auth: auth3, body: { proto: 3, cursor: 0, items: [plain], prefs: {} } })).json()).ok, true, 'tutarsız faturada eski uygulama çalışır');
+  const ok = await (await t.call('/api/vakit?yer=9541', { method: 'GET' })).json();
+  const today = dayAt(Date.now(), 'Europe/Istanbul');
+  assert.deepEqual(ok.days[today], ['06:48', '08:20', '13:09', '15:27', '17:48', '19:14']);
+  await Promise.all([1, 2, 3].map(() => t.call('/api/vakit?yer=9541', { method: 'GET' })));
+  assert.equal(t.out.length, 1);
+  for (const q of ['', '?yer=1', '?yer=abc', '?yer=9541.5']) assert.equal((await t.call('/api/vakit' + q, { method: 'GET' })).status, 400, q);
+  t.down.add('emushaf'); t.down.add('diyanet');
+  const down = await t.call('/api/vakit?yer=9535', { method: 'GET' });
+  assert.equal(down.status, 400);
+  assert.match((await down.json()).error, /alınamadı/);
+  assert.equal(t.out.length, 3);
+  await t.call('/api/vakit?yer=9535', { method: 'GET' });
+  assert.equal(t.out.length, 3, 'bir dakika dolmadan yeniden sorulmaz');
+});
+
+test('vakit kaynağı: bozuk satır alınmaz', () => {
+  const t = ['06:48', '08:20', '13:09', '15:27', '17:48', '19:14'];
+  const raw = { '2026-12-25': t, '2026-12-26': ['06:48', '08:20', '13:09', '15:27', '17:48'], '2026-12-27': ['06:48', '05:20', '13:09', '15:27', '17:48', '19:14'], '2026-12-24': t, '2028-01-01': t, undefined: t, '2026-12-28': [undefined, ...t.slice(1)] };
+  assert.deepEqual(Object.keys(cleanDays(raw, '2026-12-25')), ['2026-12-25']);
+  assert.throws(() => readEzan('error code: 1015'));
+  assert.deepEqual(readDiyanet('<html>bakım</html>'), {});
+});
+
+test('ayet: eksik yanıt ayet sayılmaz, besmele iki kez yazılmaz, ortak meal bir kez', () => {
+  const body = (sure, total, ar, tr, from = 1) => ({ data: [['quran-simple', ar], ['tr.diyanet', tr]].map(([identifier, list]) => ({ number: sure, numberOfAyahs: total, edition: { identifier }, ayahs: list.map((text, i) => ({ numberInSurah: from + i, text })) })) });
+  const ihlas = readVerse('112:1-4', body(112, 4, [BESMELE + ' قُلْ', 'اللَّهُ', 'لَمْ', 'وَلَمْ'], ['De ki', 'Bir', 'İki', 'İki']));
+  assert.deepEqual(ihlas, { ref: '112:1-4', label: 'İhlâs suresi', rows: [[['قُلْ'], 'De ki'], [['اللَّهُ'], 'Bir'], [['لَمْ', 'وَلَمْ'], 'İki']] });
+  assert.equal(readVerse('2:153', body(2, 286, ['يَا'], ['Ey'], 153)).label, 'Bakara suresi, 153. ayet');
+  assert.equal(readVerse('94:7-8', body(94, 8, ['فَ', 'وَ'], ['a', 'b'], 7)).label, 'İnşirâh suresi, 7-8. ayetler');
+  assert.throws(() => readVerse('112:1-4', body(112, 4, ['قُلْ', 'ا', 'ل', 'و'], ['a', 'b', 'c', 'd'])), /besmele/);
+  assert.throws(() => readVerse('2:153', body(2, 286, ['يَا'], ['Ey'], 154)), /eksik/);
+  assert.throws(() => readVerse('2:153', body(2, 286, ['Not found'], ['Ey'], 153)), /eksik/);
+  assert.throws(() => readVerse('2:153', {}), /eksik/);
+  assert.equal(sureName(114), 'Nâs');
+  assert.ok(VERSES.every(r => !r.startsWith('9:')) && new Set(VERSES).size === VERSES.length);
+});
+
+// Servisin gerçek yanıtı (İhlâs, 112). Hareke sırası elle yazılan metinden farklı olabildiği için uydurma veri yetmez.
+test('ayet: gerçek yanıtta sure başındaki besmele ayrılır', () => {
+  const v = readVerse('112:1-4', {"data": [{"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "quran-simple"}, "ayahs": [{"numberInSurah": 1, "text": "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064e\u0647\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0652\u0645\u064e\u0670\u0646\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0650\u064a\u0645\u0650 \u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c"}, {"numberInSurah": 2, "text": "\u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0627\u0644\u0635\u0651\u064e\u0645\u064e\u062f\u064f"}, {"numberInSurah": 3, "text": "\u0644\u064e\u0645\u0652 \u064a\u064e\u0644\u0650\u062f\u0652 \u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064f\u0648\u0644\u064e\u062f\u0652"}, {"numberInSurah": 4, "text": "\u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064e\u0643\u064f\u0646\u0652 \u0644\u064e\u0647\u064f \u0643\u064f\u0641\u064f\u0648\u064b\u0627 \u0623\u064e\u062d\u064e\u062f\u064c"}]}, {"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "tr.diyanet"}, "ayahs": [{"numberInSurah": 1, "text": "De ki: O Allah bir tektir."}, {"numberInSurah": 2, "text": "Allah her şeyden müstağni ve her şey O'na muhtaçtır."}, {"numberInSurah": 3, "text": "O doğurmamış ve doğmamıştır."}, {"numberInSurah": 4, "text": "Hiçbir şey O'na denk değildir."}]}]});
+  assert.equal(v.rows[0][0][0], '\u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c');
+  assert.deepEqual(v.rows.map(r => r[1]), ["De ki: O Allah bir tektir.", "Allah her şeyden müstağni ve her şey O'na muhtaçtır.", "O doğurmamış ve doğmamıştır.", "Hiçbir şey O'na denk değildir."]);
 });

@@ -1,7 +1,8 @@
 // Telegram Bot API yardımcıları ve mesaj biçimleri.
-import { dayAt, dayAdd, planOn, summary, repeatLabel, remindersLabel, nagShort, dayLabel, exactDay, whenAt, hmAt, daysBetween, MONTHS, spanLabel, billRemindLabel, billSpan, monthKey, paidWord, moneyLabel, DAY_NAMES, DAY_SHORT, shortDate, weekday, ALL_DAY } from '../web/js/core.js';
+import { dayAt, dayAdd, planOn, summary, repeatLabel, remindersLabel, nagShort, dayLabel, exactDay, whenAt, hmAt, daysBetween, MONTHS, DAY_NAMES, DAY_SHORT, shortDate, weekday, ALL_DAY } from '../web/js/core.js';
 import { emojiOf } from '../web/js/categories.js';
 import { nagLabel } from '../web/js/parse.js';
+import { vakitOf } from '../web/js/prayer.js';
 
 export const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -10,15 +11,6 @@ export async function tg(env, method, payload) {
   const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!data.ok) throw Error(`Telegram ${method}: ${data.description || res.status}`);
-  return data.result;
-}
-
-// Dosya yüklemeli çağrı (sendPhoto). Bot API ücretsizdir; fotoğraf bir kez yüklenir, sonra file_id ile gider.
-export async function tgForm(env, method, form) {
-  if (!env.BOT_TOKEN) throw Error('BOT_TOKEN ayarlı değil.');
-  const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, { method: 'POST', body: form });
   const data = await res.json().catch(() => ({}));
   if (!data.ok) throw Error(`Telegram ${method}: ${data.description || res.status}`);
   return data.result;
@@ -36,7 +28,7 @@ export const HELP = [
   '• <i>Yarın 9\'da spor, 10 dk önce hatırlat</i>',
   '• <i>Hafta içi her gün 07:30 ilaç</i>',
   '• <i>24 Nisan\'da nişan, 1 ay ve 1 hafta önce hatırlat</i>',
-  '• <i>Elektrik faturası her ayın 10\'u ile 15\'i arası</i>',
+  '• <i>Her ayın 1\'inde saksıları sula</i>',
   '• <i>Not aklımdaki fikir</i>',
   '• Hatırlatmayı ertelemek için süreyi yaz: <i>20 dk</i>, <i>1 gün 5 saat</i>.',
   '• Saatsiz yazarsan yapılacaklara eklerim.',
@@ -49,9 +41,7 @@ export const HELP = [
 // Saati geçtikten sonra ertelenen planda saat, ertelenen saattir (job.date/time öyle gelir).
 export function reminderMessage(job, today) {
   const icon = emojiOf(job) === '•' ? '⏰' : emojiOf(job);
-  const when = job.bill
-    ? spanLabel(job.date, job.end || job.date) + (job.amount ? ` · ${moneyLabel(job.amount)}` : '')
-    : [job.date && !(job.time && job.date === today) ? exactDay(job.date, today) : '', job.time].filter(Boolean).join(' ');
+  const when = [job.date && !(job.time && job.date === today) ? exactDay(job.date, today) : '', job.time].filter(Boolean).join(' ');
   return `${icon} <b>${esc(job.title)}</b>${when ? `\n${when}` : ''}`;
 }
 // Bu hatırlatmadan sonra aynı plan için gelecek olanlar, sırayla ve saatle: "🔔 Sonraki: 20:20 · 20:30".
@@ -77,43 +67,45 @@ export function nextLine(dues, tz, today, max = 6) {
   }
   return `\n🔔 Sonraki: ${text}${more > 0 ? ` +${more}` : ''}`;
 }
+// Namaz vakti: ilk satır bileklikte tek başına anlaşılır, altında saat ve yer.
+export function prayerMessage(job, left, place) {
+  const v = vakitOf(job.key);
+  const n = Math.max(1, left), h = Math.floor(n / 60), m = n % 60;
+  const head = job.rem ? `${v.to} ${[h ? `${h} saat` : '', m ? `${m} dakika` : ''].filter(Boolean).join(' ')} kaldı` : v.entered;
+  return `${v.emoji} <b>${head}</b>\n${job.time} · ${esc(place.label)}`;
+}
 export const snoozedMessage = (job, until, today, tz) => `${reminderMessage(job, today)}\n⏰ Ertelendi: ${whenAt(until, tz, today)}`;
 export const snoozeMenuMessage = (job, today, next = '') => `${reminderMessage(job, today)}${next}\n\n<i>Süreye dokun ya da sohbete yaz: 45 dk, 3 saat, 1 gün</i>`;
 
 // Hatırlatma altındaki düğmeler: ana sıra, Ertele menüsü ya da ertelenmiş hâl
-export function reminderButtons(itemId, origin, { mode = 'main', bill = null } = {}) {
+export function reminderButtons(itemId, origin, { mode = 'main' } = {}) {
   const k = `${itemId}:${origin}`;
   if (mode === 'snooze') return buttons([
     [['10 dk', `z:${k}:10`], ['20 dk', `z:${k}:20`], ['30 dk', `z:${k}:30`]],
     [['1 saat', `z:${k}:60`], ['2 saat', `z:${k}:120`], ['Yarın', `z:${k}:1440`]],
     [['← Geri', `b:${k}`]],
   ]);
-  return buttons([[[`✓ ${bill ? paidWord(bill) : 'Tamamlandı'}`, `d:${k}`], [mode === 'snoozed' ? '⏰ Değiştir' : '⏰ Ertele', `e:${k}`]]]);
+  return buttons([[['✓ Tamamlandı', `d:${k}`], [mode === 'snoozed' ? '⏰ Değiştir' : '⏰ Ertele', `e:${k}`]]]);
 }
 
 const effectiveRem = (item, defaults) => item.reminders ?? (item.time ? defaults : []);
 
 export function addedMessage(item, today, viaAi, { reminderDefaults = [10], allDayTime = ALL_DAY } = {}) {
   const lines = [`✅ ${emojiOf(item)} <b>${esc(item.title)}</b>`];
-  if (item.bill) {
-    const { start, end } = billSpan(item.bill, monthKey(item.date));
-    lines.push(`${repeatLabel(item)} · ilk dönem ${spanLabel(start, end)}`, `🔔 ${billRemindLabel(item.bill)} · ${item.time || allDayTime}`);
-  } else {
-    const when = item.repeat !== 'none' ? repeatLabel(item) : item.date ? dayLabel(item.date, today) : 'Yapılacaklar';
-    lines.push([when, item.time ? (item.endTime ? `${item.time}–${item.endTime}` : item.time) : ''].filter(Boolean).join(' · '));
-    const rem = item.date ? effectiveRem(item, reminderDefaults) : [];
-    const extra = [rem.length ? `🔔 ${remindersLabel(rem, !item.time)}${item.time ? '' : ` (${allDayTime})`}` : '', item.date && item.nag ? '🔁 ' + nagShort(item.nag) : ''].filter(Boolean);
-    if (extra.length) lines.push(extra.join(' · '));
-  }
+  const when = item.repeat !== 'none' ? repeatLabel(item) : item.date ? dayLabel(item.date, today) : 'Yapılacaklar';
+  lines.push([when, item.time ? (item.endTime ? `${item.time}–${item.endTime}` : item.time) : ''].filter(Boolean).join(' · '));
+  const rem = item.date ? effectiveRem(item, reminderDefaults) : [];
+  const extra = [rem.length ? `🔔 ${remindersLabel(rem, !item.time)}${item.time ? '' : ` (${allDayTime})`}` : '', item.date && item.nag ? '🔁 ' + nagShort(item.nag) : ''].filter(Boolean);
+  if (extra.length) lines.push(extra.join(' · '));
   if (viaAi) lines.push('<i>✨ AI ile anlaşıldı, kontrol et</i>');
   return lines.join('\n');
 }
 
 export function dayList(items, day, today, offset = 0, prefs = undefined) {
-  const list = planOn(items, day, today, prefs);
+  const list = planOn(items, day, prefs);
   const head = `<b>${esc(dayLabel(day, today))}</b> · ${shortDate(day)} ${DAY_NAMES[weekday(day)]}`;
   if (!list.length) return { text: `${head}\nBoş.`, list };
-  const rows = list.map((o, i) => `${o.status === 'done' ? '✓' : `${offset + i + 1}.`} ${o.at?.time || o.time ? (o.at?.time || o.time) + ' ' : ''}${o.status === 'done' ? '<s>' + esc(o.title) + '</s>' : esc(o.title) + (o.bill ? ` (${spanLabel(o.date, o.end)}${o.amount ? ' · ' + moneyLabel(o.amount) : ''})` : '')}`);
+  const rows = list.map((o, i) => `${o.status === 'done' ? '✓' : `${offset + i + 1}.`} ${o.at?.time || o.time ? (o.at?.time || o.time) + ' ' : ''}${o.status === 'done' ? '<s>' + esc(o.title) + '</s>' : esc(o.title)}`);
   return { text: `${head}\n${rows.join('\n')}`, list };
 }
 
@@ -125,10 +117,10 @@ export function inboxList(items) {
 
 export function digestMessage(items, prefs, now) {
   const tz = prefs.timeZone, today = dayAt(now, tz);
-  const list = planOn(items, today, today, prefs).filter(o => o.status !== 'done');
+  const list = planOn(items, today, prefs).filter(o => o.status !== 'done');
   const hi = prefs.name ? `Günaydın ${esc(prefs.name)} ☀️` : 'Günaydın ☀️';
   if (!list.length) return `${hi}\nBugün planında bir şey yok.`;
-  return `${hi}\n<b>Bugün</b>\n` + list.map(o => `• ${o.at?.time || o.time ? (o.at?.time || o.time) + ' ' : ''}${esc(o.title)}${o.bill ? ` (${spanLabel(o.date, o.end)}${o.amount ? ' · ' + moneyLabel(o.amount) : ''})` : ''}`).join('\n');
+  return `${hi}\n<b>Bugün</b>\n` + list.map(o => `• ${o.at?.time || o.time ? (o.at?.time || o.time) + ' ' : ''}${esc(o.title)}`).join('\n');
 }
 
 export { summary, dayAdd };
@@ -143,17 +135,12 @@ export function draftView(d, today, mode = 'main', { reminderDefaults = [10], al
   const lines = [];
   if (d.voice) lines.push(`🎙 <i>“${esc(d.voice)}”</i>`, '');
   lines.push(`📝 <b>Taslak</b>`, `${emojiOf(it)} <b>${esc(it.title)}</b>`);
-  if (it.bill) {
-    const { start, end } = billSpan(it.bill, monthKey(it.date));
-    lines.push(`📅 ${esc(repeatLabel(it))}`, `İlk dönem: ${spanLabel(start, end)}`, `🕐 ${it.time || allDayTime}`, `🔔 ${esc(billRemindLabel(it.bill))}`);
-  } else {
-    lines.push(`📅 ${esc(when)}`, `🕐 ${it.time ? (it.endTime ? `${it.time}–${it.endTime}` : it.time) : 'Saat yok'}`);
-    if (it.date && (it.time || rem.length)) lines.push(`🔔 ${esc(remindersLabel(rem, !it.time))}${it.time ? '' : ` (${allDayTime})`}`);
-    if (it.date && it.nag) lines.push(`🔁 Tamamlanmazsa ${esc(nagLabel(it.nag))}`);
-  }
+  lines.push(`📅 ${esc(when)}`, `🕐 ${it.time ? (it.endTime ? `${it.time}–${it.endTime}` : it.time) : 'Saat yok'}`);
+  if (it.date && (it.time || rem.length)) lines.push(`🔔 ${esc(remindersLabel(rem, !it.time))}${it.time ? '' : ` (${allDayTime})`}`);
+  if (it.date && it.nag) lines.push(`🔁 Tamamlanmazsa ${esc(nagLabel(it.nag))}`);
   if (d.surprise) lines.push(`🎲 ${d.surprise === 'day' ? 'Günü ve saati' : 'Saati'} ben seçtim, notlara da yazacağım`);
   if (d.ai) lines.push('<i>✨ AI ile anlaşıldı, kontrol et</i>');
-  const hint = { main: it.bill ? 'Saati ya da “1 gün önce”yi yazabilirsin.' : 'Düzeltmek için dokun ya da “yarın 10’da” gibi yaz.', day: 'Ya da tarihi yaz: “20 Aralık”, “20 Aralık 2027”, “haftaya cuma”.', time: 'Ya da saati yaz: “17:34”.', rem: 'Ya da istediğin süreyi yaz: “30 dk”, “28 gün”, “1 ay ve 1 hafta”. Tekrar için: “10 dk içinde 5 kere”.', txt: '✏️ Yeni başlığı yazıp gönder.' }[mode];
+  const hint = { main: 'Düzeltmek için dokun ya da “yarın 10’da” gibi yaz.', day: 'Ya da tarihi yaz: “20 Aralık”, “20 Aralık 2027”, “haftaya cuma”.', time: 'Ya da saati yaz: “17:34”.', rem: 'Ya da istediğin süreyi yaz: “30 dk”, “28 gün”, “1 ay ve 1 hafta”. Tekrar için: “10 dk içinde 5 kere”.', txt: '✏️ Yeni başlığı yazıp gönder.' }[mode];
   if (hint) lines.push('', `<i>${hint}</i>`);
   const back = ['← Geri', x('back')];
   let rows;
@@ -178,8 +165,6 @@ export function draftView(d, today, mode = 'main', { reminderDefaults = [10], al
     rows = [[p('none', 'Tekrar yok'), p('daily', 'Her gün')], [p('weekdays', 'Hafta içi'), p('weekend', 'Hafta sonu')], [p('weekly', 'Her hafta'), p('monthly', 'Her ay'), p('yearly', 'Her yıl')], [back]];
   } else if (mode === 'txt') {
     rows = [[back]];
-  } else if (it.bill) {
-    rows = [[['✅ Ekle', x('ok')], ['✖️ Vazgeç', x('no')]], [['🕐 Saat', x('time')], ['✏️ Yazı', x('txt')]]];
   } else {
     rows = [[['✅ Ekle', x('ok')], ['✖️ Vazgeç', x('no')]], [['📅 Gün', x('day')], ['🕐 Saat', x('time')], ['🔔 Hatırlat', x('rem')]], [['🔁 Tekrar', x('rep')], ['✏️ Yazı', x('txt')]]];
   }

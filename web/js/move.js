@@ -77,7 +77,7 @@ function paint() {
   }
   el.innerHTML = `<h1>Açılış ekranını yenile</h1>
     <p>Siyah zemindeki logo, uygulamayı ana ekrana ilk eklediğinde iPhone’un kopyaladığı eski görsel. Yalnız yeniden ekleyince değişir.</p>
-    <div class="feat">${icon('check')}<div><b>Hiçbir şey kaybolmaz</b><span>Planlar, faturalar, notlar, fotoğraf, ayarlar ve Telegram taşınır.</span></div></div>
+    <div class="feat">${icon('check')}<div><b>Hiçbir şey kaybolmaz</b><span>Planlar, notlar, fotoğraf, ayarlar ve Telegram taşınır.</span></div></div>
     <div class="feat">${icon('widget')}<div><b>Kısayolun aynen çalışır</b><span>Bağlantı kodu değişmez.</span></div></div>
     ${state === 'error' ? '<p class="hint err">Son değişiklikler alınamadı. İnternete bağlanıp yeniden dene.</p>' : ''}
     <div class="grow"></div>

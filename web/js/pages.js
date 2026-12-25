@@ -1,6 +1,7 @@
 // Notlar, Özet (haftalık değerlendirme) ve Ayarlar.
 import { itemsOn, dayAdd, dayAt, mondayOf, dayLabel, MONTHS, remindersLabel, patchOccurrence, movedTo, sortRems, isTime } from './core.js';
-import { get, commit, backupText, parseBackup } from './store.js';
+import { get, commit, backupText, parseBackup, dropOldBills } from './store.js';
+import { prayerSummary } from './prayerview.js';
 import { icon } from './icons.js';
 import { $, esc, haptic, toast, sheet, confirmDanger, copyText, actions, applyTheme } from './ui.js';
 import { ctx, today } from './ctx.js';
@@ -47,7 +48,7 @@ export function renderReview() {
     for (const o of itemsOn(s.items, d)) {
       total++;
       if (o.status === 'done') done++;
-      else if (d < t && !o.bill) {
+      else if (d < t) {
         const moved = movedTo(o, s.prefs);
         if (!moved || dayAt(moved, s.prefs.timeZone) < t) open.push(o);
       }
@@ -116,9 +117,11 @@ export function renderSettings() {
     <div class="section-h">Hatırlatma</div>
     <div class="group">
       <button type="button" class="cell" data-act="def-rem"><span class="cell-ic">${icon('bell')}</span><span class="cell-label">Saatli planlar<small>${esc(remindersLabel(rem))}</small></span>${icon('chevR', 'chev')}</button>
-      <button type="button" class="cell" data-act="allday-time"><span class="cell-ic orange">${icon('clock')}</span><span class="cell-label">Saatsiz plan ve faturalar<small>Hatırlatma bu saatte gelir</small></span><span class="cell-value">${s.prefs.allDayTime}</span>${icon('chevR', 'chev')}</button>
+      <button type="button" class="cell" data-act="allday-time"><span class="cell-ic orange">${icon('clock')}</span><span class="cell-label">Saatsiz planlar<small>Hatırlatma bu saatte gelir</small></span><span class="cell-value">${s.prefs.allDayTime}</span>${icon('chevR', 'chev')}</button>
       ${s.prefs.digest.on ? `<button type="button" class="cell" data-act="digest-at"><span class="cell-ic green">${icon('sun')}</span><span class="cell-label">Sabah özeti saati</span><span class="cell-value">${s.prefs.digest.time}</span>${icon('chevR', 'chev')}</button>` : ''}
     </div>
+    <div class="section-h">Namaz vakitleri</div>
+    <div class="group"><button type="button" class="cell" data-act="prayer"><span class="cell-ic">${icon('mosque')}</span><span class="cell-label">Vakit hatırlatmaları<small>İlçene göre, istersen ayetle</small></span><span class="cell-value">${esc(prayerSummary())}</span>${icon('chevR', 'chev')}</button></div>
     <div class="section-h">Hızlı ekleme</div>
     <div class="group"><button type="button" class="cell" data-act="widget"><span class="cell-ic">${icon('widget')}</span><span class="cell-label">Ana ekrandan ekle<small>Telegram widget’ı ya da Siri kısayolu</small></span>${icon('chevR', 'chev')}</button></div>
     <div class="section-h">Veri</div>
@@ -341,6 +344,7 @@ export const pageActs = {
     if (!(await confirmDanger('Bu telefondaki tüm planlar ve notlar silinsin mi? Geri alınamaz.', 'Hepsini sil'))) return;
     if (api.link()) await api.unlink();
     await commit(s => { s.items = []; s.notes = []; s.reviews = []; s.sync = { cursor: 0 }; });
+    await dropOldBills().catch(() => {});
     toast('Silindi');
   },
 };

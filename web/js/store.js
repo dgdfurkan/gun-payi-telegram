@@ -1,5 +1,5 @@
 // Yerel veri: IndexedDB 'gun-payi' / 'local' / 'state'. Her değişiklik tek işlemle yazılır.
-import { cleanItem, cleanPrefs, isDate, uid } from './core.js';
+import { cleanItem, cleanPrefs, isBill, isDate, uid } from './core.js';
 
 const DB = 'gun-payi', STORE = 'local', KEY = 'state';
 let db, state, listeners = new Set(), queue = Promise.resolve();
@@ -31,39 +31,26 @@ export async function load() {
     state = fresh(); // gizli sekme vb.: bellekte çalış
   }
   try { navigator.storage?.persist?.(); } catch { /* isteğe bağlı */ }
-  prunePhotos();
+  await retireBills().catch(() => {}); // yazılamazsa bir sonraki açılışta yeniden denenir
   return state;
 }
-// Silinmiş faturaların ya da kaldırılmış dönemlerin fotoğrafları açılışta temizlenir.
-async function prunePhotos() {
+// 5.x'in faturaları Cep Payı'na taşındı: ilk açılışta plandan kendiliğinden kalkar.
+// Kopyası ve fotoğrafları 30 gün bu telefonda durur, sonra silinir.
+const OLD_BILLS = 'old-bills', KEEP_MS = 30 * 86400000;
+async function retireBills() {
+  const bills = state.items.filter(isBill);
+  if (bills.length) state = { ...state, items: state.items.filter(i => !isBill(i)), revision: (state.revision || 0) + 1 };
   if (!db) return;
-  try {
-    const used = new Set();
-    for (const i of state.items) for (const ex of Object.values(i.exceptions || {})) if (ex.photo) used.add(ex.photo);
-    const keys = await tx('readonly', s => s.getAllKeys(IDBKeyRange.bound('photo:', 'photo:\uffff')));
-    const gone = keys.filter(k => !used.has(k.slice(6)));
-    if (gone.length) await tx('readwrite', s => { for (const k of gone) s.delete(k); });
-  } catch { /* bir sonraki açılışta */ }
+  const old = await tx('readonly', s => s.get(OLD_BILLS));
+  if (bills.length) await tx('readwrite', s => { s.put({ at: Date.now(), items: [...(old?.items || []), ...bills] }, OLD_BILLS); return s.put(state, KEY); });
+  else if (old && old.at < Date.now() - KEEP_MS) await dropOldBills();
+}
+export async function dropOldBills() {
+  if (db) await tx('readwrite', s => { s.delete(IDBKeyRange.bound('photo:', 'photo:\uffff')); return s.delete(OLD_BILLS); });
 }
 
 export const get = () => state;
 
-// Fatura fotoğrafları aynı depoda "photo:<id>" anahtarıyla durur; plan verisine ve yedeğe girmez.
-const memPhotos = new Map();
-export async function putPhoto(id, blob) {
-  const rec = { type: blob.type || 'image/jpeg', data: await blob.arrayBuffer(), at: Date.now() };
-  if (db) await tx('readwrite', s => s.put(rec, 'photo:' + id)); else memPhotos.set(id, rec);
-}
-export async function getPhoto(id) {
-  try {
-    const rec = db ? await tx('readonly', s => s.get('photo:' + id)) : memPhotos.get(id);
-    return rec ? new Blob([rec.data], { type: rec.type }) : null;
-  } catch { return null; }
-}
-export async function dropPhoto(id) {
-  if (!id) return;
-  try { if (db) await tx('readwrite', s => s.delete('photo:' + id)); else memPhotos.delete(id); } catch { /* yoksa sorun değil */ }
-}
 export const subscribe = fn => (listeners.add(fn), () => listeners.delete(fn));
 
 // fn taslağı değiştirir; yazma başarılı olunca durum güncellenir.
@@ -113,9 +100,10 @@ export function parseBackup(text) {
   try { raw = JSON.parse(String(text).trim()); } catch { throw Error('Panodaki metin geçerli bir yedek değil.'); }
   if (!raw || typeof raw !== 'object' || ![1, 2].includes(raw.schema) || !Array.isArray(raw.items)) throw Error('Bu bir Gün Payı yedeği değil.');
   if (raw.items.length > 20000) throw Error('Yedek çok büyük.');
-  const items = [], skipped = [];
+  const items = [], skipped = []; // eski yedekteki faturalar sessizce atlanır (Cep Payı'nda)
   const seen = new Set();
   for (const r of raw.items) {
+    if (isBill(r)) continue;
     try {
       const id = typeof r.id === 'string' && /^[-_:a-zA-Z0-9]{1,150}$/.test(r.id) && !seen.has(r.id) ? r.id : uid();
       seen.add(id);

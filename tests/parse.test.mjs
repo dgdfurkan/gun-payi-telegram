@@ -32,6 +32,8 @@ const cases = [
   ["Bugün 21:30'da annemle görüntülü konuş tam vaktinde hatırlat", { title: 'Annemle görüntülü konuş', date: '2026-11-18', time: '21:30', endTime: '', repeat: 'none', weekdays: [], reminders: [0] }],
   ["Hafta içi 16:00-01:00 depo vardiyası", { title: 'Depo vardiyası', date: '2026-11-18', time: '16:00', endTime: '01:00', repeat: 'weekly', weekdays: [1, 2, 3, 4, 5], reminders: null }],
   ["yarın 03:30 uçak", { title: 'Uçak', date: '2026-11-19', time: '03:30', endTime: '', repeat: 'none', weekdays: [], reminders: null }],
+  ["her ayın 10'u ile 15'i arası aidat yatır", { title: 'Aidat yatır', date: '2026-12-10', time: '', endTime: '', repeat: 'monthly', weekdays: [], reminders: null }],
+  ["gelecek ayın 25'inde muayene", { title: 'Muayene', date: '2026-12-25', time: '', endTime: '', repeat: 'none', weekdays: [], reminders: null }],
   ["Ekmek al", { title: 'Ekmek al', date: '', time: '', endTime: '', repeat: 'none', weekdays: [], reminders: null }],
   ["Öğle yemeği Mehmet ile", { title: 'Öğle yemeği Mehmet ile', date: '', time: '', endTime: '', repeat: 'none', weekdays: [], reminders: null }],
 ];
@@ -178,19 +180,6 @@ test('sınırsız hatırlatma: ay, hafta, yıl, 28 gün', () => {
   assert.deepEqual(parseDurations('1 ay 3 gün'), ['M1+4320']);
 });
 
-test('fatura cümleleri', () => {
-  const b = t => { const r = p(t); return r.bill ? [r.bill.type, r.bill.from, r.bill.to, r.interval, r.time] : null; };
-  assert.deepEqual(b("Elektrik faturası her ayın 10'u ile 15'i arası"), ['elektrik', 10, 15, 1, '']);
-  assert.deepEqual(b("Elektrik faturası her ayın 10'u ile 15'i arası saat 11'de hatırlat"), ['elektrik', 10, 15, 1, '11:00']);
-  assert.deepEqual(b("Su faturası ayın 10'undan 15'ine kadar"), ['su', 10, 15, 1, '']);
-  assert.deepEqual(b("Su faturası 2 ayda bir 10'u ile 20'si arası"), ['su', 10, 20, 2, '']);
-  assert.deepEqual(b("Telefon faturası her ayın 25'i ile 5'i arası"), ['telefon', 25, 5, 1, '']);
-  assert.deepEqual(b('Isınma bedeli her ayın onu ile on beşi arası'), ['isinma', 10, 15, 1, '']);
-  assert.deepEqual(b('Aidat her ayın sonunda'), ['aidat', 31, 31, 1, '']);
-  assert.deepEqual(p("Elektrik faturası 10'u ile 15'i arası, ödemezsem 5 gün sonra tekrar hatırlat").bill.after, [5]);
-  for (const t of ['yarın elektrik faturasını öde', "araba kiralama ayın 5'inde", "ayın 5'inde kiraz topla", "bu ayın 25'inde kredi kartı ekstresi", 'Cumartesi 14-16 arası ders', 'akşam 8 ile 9 arası fatura öde']) assert.equal(b(t), null, t);
-});
-
 test('aralıklı ve yıllık tekrar', () => {
   const r = t => [p(t).repeat, p(t).interval];
   assert.deepEqual(r('iki haftada bir salı temizlik'), ['weekly', 2]);
@@ -206,10 +195,9 @@ test('"20\'yi 10 geçe", "9\'a 10 kala"', () => {
   assert.deepEqual(r("9'a 10 kala toplantı"), ['Toplantı', '08:50', null]);
   assert.deepEqual(r("akşam sekize çeyrek kala film izle"), ['Film izle', '19:45', null]);
   assert.deepEqual(p('yarın 14:00 toplantı 10 dakika kala hatırlat').reminders, [10]);
-  assert.deepEqual([p("Isınma bedeli ayın 10'uyla 15'i arası").bill.to, p("Elektriği her ayın 10'u ile 15'i arası öde").bill.type], [15, 'elektrik']);
 });
 
-// ---------- 5.9: ünlem, sürpriz zaman, yeni fatura türleri ----------
+// ---------- 5.9: ünlem, sürpriz zaman ----------
 test('ünlem ve soru işareti başlıkta kalır', () => {
   assert.equal(p('Ekmek al!').title, 'Ekmek al!');
   assert.equal(p('Faturayı öde! Yarın 10da').title, 'Faturayı öde!');
@@ -273,32 +261,3 @@ test('sürpriz zaman: ay, gün, gün dilimi ve saat aralığı', () => {
   assert.equal(p('Her hafta sonu temizlik').repeat, 'weekly');
 });
 
-test('yeni fatura türleri ve aynı türden ikinci kayıt', async () => {
-  const { billTypeOf, freshBillTitle } = await import('../web/js/bills.js');
-  for (const [text, type] of [['Apple iCloud', 'icloud'], ['ICLOUD', 'icloud'], ['YouTube Premium', 'youtube'], ['Spotify Premium', 'spotify'], ['NETFLIX', 'netflix'], ['Disney+', 'disney'], ['HBO Max', 'max'], ['Amazon Prime', 'prime'], ['beIN Connect', 'tod'], ['Google One', 'google'], ['Gemini', 'gemini'], ['PlayStation Plus', 'oyun'], ['kasko', 'sigorta'], ['kredi kartı', 'kart'], ['kredi taksiti', 'kredi'], ['ikinci hat', 'telefon'], ['premium', 'abonelik']]) assert.equal(billTypeOf(text), type, text);
-  assert.equal(freshBillTitle('chatgpt', []), 'ChatGPT aboneliği');
-  assert.equal(freshBillTitle('chatgpt', [{ title: 'ChatGPT aboneliği', bill: { type: 'chatgpt' } }]), 'ChatGPT aboneliği 2');
-  assert.equal(freshBillTitle('telefon', [{ title: 'İş hattı', bill: { type: 'telefon' } }, { title: 'Telefon faturası 2', bill: { type: 'telefon' } }]), 'Telefon faturası 3');
-  assert.equal(p("YouTube her ayın 5'inde çekiliyor").title, 'YouTube Premium');
-  assert.equal(p("YouTube her ayın 5'inde çekiliyor").bill.type, 'youtube');
-  assert.equal(p("Kasko her ayın 3'ü").title, 'Kasko');
-  assert.equal(p("Netflixe her ayın 1'inde para gidiyor").title, 'Netflix aboneliği');
-});
-
-test('fatura aralığı sonraki ayda biter: "28\'i ile bir sonraki ayın 5\'i arası"', () => {
-  const b = t => { const r = p(t); return r.bill ? [r.title, r.bill.from, r.bill.to, r.date] : null; };
-  const want = ['Elektrik faturası', 28, 5, '2026-11-28'];
-  for (const t of [
-    "Elektrik faturası her ayın 28'i ile bir sonraki ayın 5'i arası", "elektrik faturası bir ayın 28'i ile bir sonraki ayın 5'i arasındadır",
-    "Elektrik faturası her ayın 28'inden sonraki ayın 5'ine kadar", "elektrik faturası 28'inden gelecek ayın 5'ine kadar",
-    "elektrik faturası ayın 28'inde başlıyor, öbür ayın 5'inde bitiyor", "elektrik faturası her ayın yirmi sekizi ile diğer ayın beşi arası",
-    "elektrik faturası 28'i bir sonraki ayın 5'i arası", 'Elektrik faturası 28 Kasım ile 5 Aralık arası', "elektrik faturası 28 kasım'dan 5 aralığa kadar", "elektrik faturası kasımın 28'i ile aralığın 5'i arası",
-  ]) assert.deepEqual(b(t), want, t);
-  assert.deepEqual(b("Kira ayın sonundan sonraki ayın 5'ine kadar"), ['Kira', 31, 5, '2026-11-30']);
-  assert.deepEqual(b("Su faturası ayın 15'inden sonraki ayın 15'ine kadar"), ['Su faturası', 15, 14, '2026-11-15'], 'dönemler üst üste binmez');
-  assert.deepEqual(b('Kira 28 Mart ile 5 Nisan arası'), ['Kira', 28, 5, '2027-03-28'], 'söylenen aydan başlar');
-  assert.equal(b('28 Aralık ile 5 Ocak arası tatil'), null);
-  // Tek seferlik: her ay tekrar etmez, "gelecek ay" bu ay sanılmaz
-  const one = p("gelecek ayın 25'inde elektrik faturasını öde");
-  assert.deepEqual([one.title, one.date, one.repeat, one.bill], ['Elektrik faturasını öde', '2026-12-25', 'none', null]);
-});

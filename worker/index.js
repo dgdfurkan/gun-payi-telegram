@@ -3,6 +3,7 @@ import { ReminderHub, webhookSecret } from './hub.js';
 import { send } from './telegram.js';
 import { installPage } from './install.js';
 import { VERSION } from '../web/js/version.js';
+import { isPlaceId } from '../web/js/places.js';
 
 // Giriş modülü yalnız işleyici ve Durable Object sınıfı dışa aktarabilir.
 export { ReminderHub };
@@ -45,6 +46,13 @@ async function api(req, env, url) {
       const b = await readJson(req);
       if (!/^[A-Za-z0-9]{6,64}$/.test(b.code || '') || !/^[a-f0-9]{64}$/.test(b.secret || '')) return json({ status: 'expired' });
       return json(await hub(env, 'meta').linkCheck(b.code, b.secret));
+    }
+    // Vakitler herkese açık bilgidir; yalnız listedeki yer numaraları sorulabilir.
+    if (path === 'vakit' && req.method === 'GET') {
+      const id = Number(url.searchParams.get('yer'));
+      if (!isPlaceId(id)) return json({ error: 'Yer bulunamadı.' }, 400);
+      const { days } = await hub(env, 'vakit:' + id).vakitler(id);
+      return json({ days });
     }
     const m = /^Bearer\s+(\d{1,20})\.([a-f0-9]{64})$/i.exec(req.headers.get('authorization') || '');
     if (!m) return path === 'quick' ? text('Bağlantı anahtarı eksik.', 401) : json({ error: 'Bağlantı anahtarı eksik.' }, 401);

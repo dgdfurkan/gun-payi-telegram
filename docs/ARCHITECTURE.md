@@ -5,15 +5,13 @@
 | Yol | Görev |
 | --- | --- |
 | `web/index.html`, `app.css` | Uygulama kabuğu, iOS hissi veren tasarım sistemi (açık/koyu tema) |
-| `web/js/core.js` | **Ortak:** plan modeli, tekrar, etiketler, doğrulama; aşağıdaki üç modülü yeniden dışa aktarır |
+| `web/js/core.js` | **Ortak:** plan modeli, tekrar, etiketler, doğrulama; `dates`, `jobs` ve `prayer` modüllerini yeniden dışa aktarır |
 | `web/js/dates.js` | **Ortak:** tarih, saat dilimi, takvim ayı ilkelleri (bağımlılıksız) |
-| `web/js/bills.js` | **Ortak:** fatura türleri ve dönem hesabı |
-| `web/js/jobs.js` | **Ortak:** hatırlatma zamanlaması (plan, tekrar, erteleme, fatura) tek yerde |
+| `web/js/prayer.js` | **Ortak:** namaz vakitleri: ayar temizleme, etiketler, sıradaki vakit, hatırlatma işleri |
+| `web/js/places.js` | **Ortak:** 81 il, 973 ilçe ve Diyanet yer numaraları (üretilmiş dosya) |
+| `web/js/jobs.js` | **Ortak:** hatırlatma zamanlaması (plan, tekrar, erteleme) tek yerde |
 | `web/js/move.js` | Açılış ekranını yenileme: veriyi eski simgeden yenisine kayıpsız taşıma |
-| `web/js/billsview.js` | Faturalar listesi ve fatura düzenleyici |
-| `web/js/photo.js` | Fatura fotoğrafı: okuma, döndürme, perspektif düzeltme, kâğıdın kenarını bulma, küçültme (JPEG) |
-| `web/js/crop.js` | Kırpma ekranı: sarı çerçeve, köşe/kenar tutamaçları, büyüteç |
-| `web/js/viewer.js` | Tam ekran fotoğraf: sığdırma, iki parmakla yakınlaştırma, kaydırma, aşağı çekip kapatma |
+| `web/js/prayerview.js` | Namaz vakitleri sayfası: yer, günün vakitleri, vakit başına süre ve ayet |
 | `web/js/parse.js` | **Ortak:** Türkçe doğal dil çözümleyici (kural tabanlı) |
 | `web/js/store.js` | IndexedDB durumu, sunucu olaylarını uygulama, yedek (eski schema 1 dahil) |
 | `web/js/api.js` | Telegram bağlantısı, senkron, test/duraklat |
@@ -30,6 +28,7 @@
 | `worker/index.js` | Yönlendirme: `/api/*`, `/telegram/webhook`, `/health`, gerisi statik dosya |
 | `worker/hub.js` | Durable Object `ReminderHub`: `meta` (bağlantı kodları, bot) ve `chat:<id>` (plan aynası, olaylar, alarm) |
 | `worker/install.js` | `GET /api/kur`: önbelleksiz, betiksiz Ana Ekrana Ekle sayfası |
+| `worker/vakit.js`, `ayet.js` | Diyanet vakitleri (iki kaynak) ve ayet servisi; dışarıya yalnız yer/ayet numarası gider |
 | `worker/telegram.js`, `ai.js` | Bot API ve mesaj biçimleri; Workers AI (Whisper, yedek çözümleme) |
 | `wrangler.jsonc` | Üretim: assets + DO + AI + rate limit. `wrangler.dev.jsonc` yerel (AI'sız) |
 
@@ -41,17 +40,18 @@ IndexedDB `gun-payi` v1, store `local`, anahtar `state`:
 { schema: 2, revision, onboarded, prefs, items, notes, reviews, sync: { cursor } }
 ```
 
-- **Plan:** `id, title, kind, date ('' = Yapılacaklar), time, endTime, repeat (none|daily|weekly|monthly|yearly), interval (her N), monthDay (kısa ayda kırpılan 29-31), weekdays, until, reminders, nag, bill, snooze, icon, status, exceptions{origin: {status,date,time,snooze,doneOn}}, note`.
+- **Plan:** `id, title, kind, date ('' = Yapılacaklar), time, endTime, repeat (none|daily|weekly|monthly|yearly), interval (her N), monthDay (kısa ayda kırpılan 29-31), weekdays, until, reminders, nag, snooze, icon, status, exceptions{origin: {status,date,time,snooze,doneOn}}, note`.
 - **Hatırlatma değeri:** sayı = dakika (kesirli = saniye); `"M1"`, `"M1+4320"` = takvim ayı + dakika. `null` = saatli planda varsayılan, saatsiz planda yok. Saatsiz planın saati `prefs.allDayTime`.
 - **Erteleme:** `{until, at, for}`; tek seferlik planda `snooze`, tekrarlıda `exceptions[origin].snooze`. `for` o günkü tarih+saattir, plan taşınırsa erteleme geçersizleşir. `until` ≥ plan saati ise plan o ana taşınmış sayılır (saat ve tekrarlar oradan). Daha erkense yalnız `until`'e kadarki hatırlatmalar susar.
-- **Fatura:** `bill {type, from, to, before[], after[], auto, tgPhoto}` (`type`: `BILL_TYPES` anahtarı, grubu `BILL_GROUPS`; aynı türden birden çok kayıt olabilir), `repeat: monthly`, `interval` = ayda bir. Dönem anahtarı başladığı ayın `YYYY-MM-01`'i; ödeme `exceptions[anahtar] = {status:'done', doneOn}`; dönemin isteğe bağlı tutarı ve fotoğraf kimliği aynı yerde (`amount`, `photo`). Fotoğrafın kendisi telefonda IndexedDB `photo:<id>`; Telegram'a gidecekse sunucuda DO `ph:<id>:<n>` parçaları (`needPhotos` → `POST /api/photo`). Hatırlatma: `before` gün önce, aralıkta her gün, bitişten `after` gün sonra. `to < from` ise aralık sonraki ayda biter (28 → 5) ve dönem başladığı aya aittir; günler değişince istisnaları `moveDays` taşır.
+- **Namaz vakitleri:** `prefs.prayer {on, il, ilce, vakits{imsak|gunes|ogle|ikindi|aksam|yatsi: {on, rem[dk], ayet}}}`. Vakit saatleri telefonda `localStorage['gp-vakit']` (çevrimdışı gösterim), yedeğe girmez.
+- **Eski faturalar:** 6.0 ile plandan kalkar; `old-bills` ve `photo:*` anahtarlarında 30 gün durur, sonra silinir.
 - Tekrarlayan planda tek günlük değişiklik `exceptions` içinde tutulur. Bitiş saati başlangıçtan küçükse ertesi güne taşar (16:00–01:00 vardiya).
-- `prefs`: `name, timeZone, reminderDefaults, allDayTime, plannerMode, digest{on,time}, reviewDay, color, mode`.
+- `prefs`: `name, timeZone, reminderDefaults, allDayTime, plannerMode, digest{on,time}, reviewDay, color, mode, prayer`.
 - Telegram bağlantı anahtarı `localStorage['gp-link']` içindedir, yedeğe girmez.
 
 ## Senkron protokolü
 
-1. Uygulama `POST /api/sync {proto: 4, cursor, items, prefs}` gönderir. Aynada ya da kuyrukta 5.7 alanı varken `proto` göndermeyen eski önbellek, 5.9 fatura türü varken `proto: 2` gönderen 5.8 uygulaması, dönem tutarı/fotoğrafı ya da kapalı Telegram fotoğraf tiki varken `proto: 3` gönderen 5.9 uygulaması reddedilir (alanları silerdi ya da türü "Diğer"e çevirirdi).
+1. Uygulama `POST /api/sync {proto: 5, cursor, items, prefs}` gönderir. `proto` göndermeyen çok eski önbellek 5.7 alanlarını, 5'ten küçük olan namaz vakti ayarını silerdi; böyle bir durumda istek reddedilir ve "Gün Payı güncellendi" uyarısı çıkar. Gelen faturalar yok sayılır.
 2. Sunucuda `cursor`'dan yeni olay varsa (Telegram/Kısayol ekledi, tamamlandı…) yalnız olayları döner; uygulama uygular, cursor'u ilerletir, tekrar gönderir.
 3. Olay kalmayınca sunucu plan aynasını değiştirir, alarmı yeniden kurar.
 
@@ -66,11 +66,17 @@ Senkron yalnız açılışta, değişiklikten 1,5 sn sonra ve uygulama öne geli
 - Sürpriz zaman: "bu hafta hatırlat" gibi cümlede `parse` planla birlikte `surprise` döner; zaman `pickSlot` ile o anki planlara göre seçilir (sunucuda `s.cal.items`, uygulamada yerel planlar). Taslak `surprise` taşır; Ekle, Kısayol ve uygulama planla birlikte not olayı da yazar.
 - Çözümleme: önce `parse.js`; başlıkta anlaşılmayan zaman kelimesi kalırsa Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, JSON şeması) yedeği. Saatsiz metin Yapılacaklar'a, `not:` ile başlayan nota gider.
 - Sesli mesaj: `getFile` → Whisper (`@cf/openai/whisper-large-v3-turbo`, `tr`) → aynı yol.
-- Komutlar: `/bugun`, `/yarin`, `/hafta`, `/tamam N`, `/not`, `/duraklat`, `/devam`. Hatırlatmada **Tamamlandı/Ödedim/Çekildi** ve **Ertele**.
+- Komutlar: `/bugun`, `/yarin`, `/hafta`, `/tamam N`, `/not`, `/duraklat`, `/devam`. Hatırlatmada **Tamamlandı** ve **Ertele**.
 - Ertele: menü açılır açılmaz sohbet süre bekler (`snoozeAwait`, 15 dk). Menü açık değilken de yalnız süre yazılırsa son hatırlatma, yanıtlanan mesaj varsa o ertelenir. Öncelik: yanıtlanan hatırlatma, en son açılan menü (Ertele / taslak menüsü), açık taslak, son hatırlatma. Süre her zaman basılan ya da yazılan andan sayılır (`parseUntil`).
 - Tekrar hatırlatma (`item.nag = {every, times}`): plan anında (ertelendiyse ertelenen anda) ve sonrasında. Alarm aynı gerçekleşmede gecikenlerden yalnız sonuncusunu gönderir; yenisi ulaşınca önceki mesajı siler (`msgs` türü `r`).
 - Hatırlatma mesajının son satırı aynı gerçekleşmenin sonraki hatırlatma saatleridir (`upcoming`: `jobsFor`, 60 gün, gönderilmemiş, şu andan sonra). Uygulamadan gelen saat, hatırlatma, tekrar ya da erteleme değişikliği canlı kartları yeniden yazar.
 - Alarm: `jobsFor` en yakın işi bulur, `storage.setAlarm`. Gönderilen iş kimlikleri 3 gün tutulur; başarısız gönderim 3 denemeden sonra bırakılır.
+
+## Namaz vakitleri
+
+- Ayar senkronla gider (`prefs.prayer`). `chat:<id>` örneği vakitleri `vakit:<yer>` adlı ortak örnekten alır; o da kaynağa haftada bir gider, bozuk satırı (altı artan saat değilse) atar, eski veriyi yedek tutar.
+- `prayerJobs` gönderilecek işleri üretir (`v:<gün>:<vakit>:<dk>`), alarm planlarla aynı alarmdır. Planlardan tamamen ayrıdır: günlük listeye, özete ve sıradaki planlara karışmaz.
+- Ayet, vaktin son hatırlatmasıyla gelir. Altı ayet önceden çekilir (`s.ayet.ready`); eksikse yalnız o mesaj ayetsiz gider.
 
 ## API
 
@@ -83,6 +89,8 @@ Senkron yalnız açılışta, değişiklikten 1,5 sn sonra ve uygulama öne geli
 | `POST /api/sync` | Bearer | olaylar / ayna |
 | `GET /api/status` | Bearer | sıradaki hatırlatma, son hata |
 | `POST /api/test {delay}` | Bearer | anlık ya da 60 sn sonra deneme |
+| `GET /api/vakit?yer=<numara>` | yok (rate limit) | listedeki yerin günlük vakitleri |
+| `POST /api/vakit-test {key}` | Bearer | seçilen vaktin deneme mesajı |
 | `POST /api/quick` | Bearer | Kısayollar: metin → plan, düz metin yanıt |
 | `POST /api/parse` | Bearer | uygulamanın AI yedeği |
 | `POST /api/pause`, `/api/unlink` | Bearer | duraklat; bağlantıyı kes (son cihazsa sunucu verisi silinir) |

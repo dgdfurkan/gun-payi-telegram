@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **24 Aralık 2026**. Sürüm **5.14.0**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **25 Aralık 2026**. Sürüm **6.0.0**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,16 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 6.0
+
+- **Faturalar kaldırıldı.** Para ile ilgili her şey Cep Payı'nda (aktarım belgesi: `docs/CEP_PAYI_FATURA_AKTARIM.md`). Gün Payı yalnız hatırlatıcıdır. Silinen dosyalar: `bills.js, billsview.js, photo.js, crop.js, viewer.js`. Aşağıdaki 5.7–5.14 notlarında geçen fatura kodu artık yok; gerekirse `7e3d7f4` sürümüne bakılır.
+- **Aktif faturalar kendiliğinden silinir:** telefonda ilk açılışta (`retireBills`, store.js) plandan çıkar, kopyası ve fotoğrafları IndexedDB'de `old-bills` + `photo:*` olarak 30 gün gizli durur, sonra silinir ("Bütün verileri sil" hemen siler). Sunucuda ilk `load()`'da aynadan, kuyruktan, taslaklardan, `ph:*` parçalarından ve sohbetteki fatura mesajlarından temizlenir. `cleanItem` faturayı reddeder: eski uygulama ya da yedek geri getiremez.
+- **Namaz vakitleri** (`prayer.js` ortak, `prayerview.js` ekran, `places.js` il/ilçe, `worker/vakit.js` kaynak): varsayılan kapalı. Ayarlar → Namaz vakitleri; açıkken Plan üst çubuğunda cami simgesi. İl ve ilçe yerel açılır liste. Vakit başına aç/kapat, en çok 5 süre (girince, 5–60 dk, özel 1–180 dk), ayet tiki, "Hepsine uygula", "Şimdi dene". Plan listelerine, sabah özetine ve `/bugun`'a girmez.
+- **Vakit kaynağı:** önce `ezanvakti.emushaf.net`, olmazsa Diyanet'in kendi sayfası; ikisi aynı veriyi verir (30 ortak gün birebir tuttu). İkisi de yalnız yer numarası alır. 973 ilçenin 839'unun kendi vakti var, kalanlar (ör. Kadıköy) il vaktini kullanır, ekranda yazar. Liste elle değil betikle üretildi. emushaf IP başına sınırlar (1015); bu yüzden yer başına ortak DO önbelleği (`vakit:<id>`).
+- **Ayet** (`worker/ayet.js`): seçilmiş 147 kaynak, `api.alquran.cloud` (`quran-simple` Arapça, `tr.diyanet` meal). Besmele + meali, sonra her ayet için Arapça satır ve Türkçe satır, altta sure adı. Altı ayet önceden hazır tutulur; servis o an çalışmazsa vakit mesajı ayetsiz gider, gecikmez. **`BESMELE` sabitini elle yazmayın:** hareke sırası servisinkiyle aynı olmalı, bu yüzden `\u` kodlarıyla duruyor.
+- **Mesajlar:** sade vakit mesajını yenisi siler, ayetli mesaj sohbette kalır. "5 dk kala" vakit girdikten sonra gitmez; "girdi" en çok 20 dk geç gider.
+- **Senkron 5:** vakitler açıkken eski uygulama (senkron ≤ 4) reddedilir, yoksa ayarı silerdi.
 
 ## 5.14
 
@@ -169,8 +179,9 @@ Bunlar gerçek cihaz/hesap ister, yapıldı denmemeli:
 6. Saat çarkının iOS'ta kaydırma hissi, panelin klavyeyle yer değiştirmesi, tema geçişi.
 7. Telegram taslak düğmelerinin gerçek botta akışı.
 8. Tekrar hatırlatmanın ve Ertele menüsünün gerçek botta zamanında gelmesi.
-9. 5.7: gerçek botta sohbete yazarak erteleme, fatura hatırlatması, gerçek iPhone'da açılış ve 5.6.1'den service worker güncellemesi.
+9. 5.7: gerçek botta sohbete yazarak erteleme, gerçek iPhone'da açılış ve 5.6.1'den service worker güncellemesi.
 10. 5.8: gerçek iPhone'da açılış yenileme ve taşıma, kabuk zemininin rengi.
+11. 6.0: vakit hatırlatmasının ve ayetin gerçek Telegram'da, Mi Band'de (Arapça yazı) görünüşü; iPhone'da il/ilçe açılır listesi; faturaların kullanıcının telefonunda kendiliğinden kalkması.
 
 ## Sıradaki olası işler
 
