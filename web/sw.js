@@ -1,5 +1,5 @@
 // Uygulama kabuğunu önbellekler; kişisel veri IndexedDB'de kalır, burada silinmez.
-const VERSION = '6.1.0';
+const VERSION = '6.2.0';
 const CACHE = 'gp-' + VERSION;
 const FONTS = 'gp-fonts';
 const SHELL = [

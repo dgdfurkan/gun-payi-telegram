@@ -675,8 +675,14 @@ html.sheet-open #toast { bottom: calc(var(--safe-b) + 18px); }
 .vp p.tr { font-style: italic; font-weight: 500; color: var(--label-2); }
 .vp p.ar { font-size: 18px; line-height: 1.75; font-weight: 500; }
 .vp h4 { margin: 0 0 2px; font-size: 13px; font-weight: 800; }
+.vp p.bes { margin-bottom: 6px; }
+.vp-tefsir { margin-top: 13px; padding: 2px 0 2px 12px; border-left: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); font-size: 13px; }
+.vp-tefsir p { font-weight: 500; }
+.vp-tefsir p + h4 { margin-top: 8px; }
 .vs-seg { --n: 2; }
 .vs-seg button { height: 36px; }
+p.vs-src { margin-top: -6px; }
+#vs-src button { padding: 0 2px; font-size: 12.5px; white-space: nowrap; }
 #vs-order { margin-top: -4px; }
 .vs-n { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 800; }
 .vs-x { width: 44px; height: 44px; margin: -6px -12px -6px 0; flex: none; display: grid; place-items: center; color: var(--label-3); }

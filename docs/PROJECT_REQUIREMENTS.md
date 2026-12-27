@@ -33,6 +33,14 @@ Güncellik: **26 Aralık 2026**. Son istek, eski briefteki çelişen tercihin ö
 | Widget, şarj yemeden | iOS Kısayollar widget'ı → `/api/quick`. Uygulama açılmaz. |
 | Telegram'dan ekleme | Yazı ve sesli mesaj; komutlar; hatırlatmada Tamamlandı/Ertele. |
 
+## Ayet yazımı ve tefsir (27 Aralık)
+
+| İstek | Karşılık |
+| --- | --- |
+| Ayetin yazımında ve kaçıncı ayet olduğunda hata olmasın ("Bismillahirrahmanirrahim 44." gibi) | Varsayılan kısa sureler: birinci ayetten başlar, bütün gelir. Tek ayette numara yalnız başlıkta. Okunuş 6236 ayette Arapçayla karşılaştırıldı, kaynağın hataları düzeltildi. |
+| Birinci, ikinci, üçüncü; her biri alt satırda | Her ayet kendi satırında, numarasıyla. |
+| İnme zamanıyla ilgili kısa tefsir, ayarlardan tiklersem | Ayet Ayarları → Kısa Tefsir, varsayılan kapalı. |
+
 ## Öğrenen sistem, ayet düzeni, başlık yazımı (26 Aralık)
 
 | İstek | Karşılık |

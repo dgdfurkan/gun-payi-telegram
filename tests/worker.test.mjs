@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import worker, { ReminderHub } from '../worker/index.js';
 import { webhookSecret } from '../worker/hub.js';
 import { nextLine } from '../worker/telegram.js';
-import { BESMELE, BESMELE_OKU, VERSES, readVerse, okunus, verseTitle, verseBlock, packMessages } from '../worker/ayet.js';
+import { BESMELE, BESMELE_OKU, VERSES, SHORTS, readVerse, verseTitle, verseBlock, packMessages } from '../worker/ayet.js';
+import { cleanPrayer } from '../web/js/prayer.js';
+import { okunus } from '../worker/okunus.js';
+import { KISA, nuzul } from '../worker/tefsir.js';
 import { readEzan, readDiyanet, cleanDays, fetchDays } from '../worker/vakit.js';
 import { MONTHS, dayAdd, cleanPrefs, clockAt, fromMin, zonedMs, dayAt, hmAt, cleanItem, patchOccurrence, makeSnooze, sureOf } from '../web/js/core.js';
 import { applyEvent } from '../web/js/store.js';
@@ -87,9 +90,12 @@ function outside(t, u) {
     const ayahs = f => Array.from({ length: Math.min(n, total - from + 1) }, (_, i) => ({ numberInSurah: from + i, text: f(from + i) }));
     return Response.json({ code: 200, data: [
       { number: sure, numberOfAyahs: 300, edition: { identifier: 'quran-simple' }, ayahs: ayahs(a => (a === 1 && sure !== 1 ? BESMELE + ' ' : '') + `آية ${sure}:${a}`) },
-      { number: sure, numberOfAyahs: 300, edition: { identifier: 'tr.transliteration' }, ayahs: ayahs(a => `ḳul-lehû ${'bcç'[a % 3]}a. Sûre`) },
-      { number: sure, numberOfAyahs: 300, edition: { identifier: 'tr.diyanet' }, ayahs: ayahs(a => `Meal ${sure}:${a} <b>`) },
+      { number: sure, numberOfAyahs: 300, edition: { identifier: 'tr.transliteration' }, ayahs: ayahs(a => `ḳul lehû ${'bcç'[a % 3]}a. sûre`) },
     ] });
+  }
+  if (url.host === 'quranenc.com') {
+    const [key, sure] = url.pathname.split('/').slice(-2);
+    return Response.json({ result: Array.from({ length: sureOf(sure).ayet }, (_, i) => ({ sura: String(sure), aya: String(i + 1), translation: `${key === 'turkish_rwwad' ? 'Meal' : 'Tefsir'} ${sure}:${i + 1} <b>`, footnotes: null })) });
   }
   throw Error('beklenmeyen istek: ' + u);
 }
@@ -410,7 +416,7 @@ async function world(day, time, items = []) {
   const w = { t, auth, log: [] };
   w.sync = async (change = x => x) => {
     for (let i = 0; i < 4; i++) {
-      const r = await (await t.call('/api/sync', { auth, body: { proto: 6, cursor, items: local, prefs: { timeZone: TZ, prayer: w.prayer, assist: w.assist } } })).json();
+      const r = await (await t.call('/api/sync', { auth, body: { proto: 7, cursor, items: local, prefs: { timeZone: TZ, prayer: w.prayer, assist: w.assist } } })).json();
       w.res = r;
       assert.equal(r.error, undefined, r.error);
       if (!r.events) { cursor = r.cursor; break; }
@@ -738,7 +744,7 @@ timed('vakit: 5 dk kala ve girince gelir, sohbette yalnız sonuncusu kalır', as
   assert.deepEqual(gone, [w.log[0].id, w.log[1].id], 'yenisi gelince sade vakit mesajı kalkar');
   await w.run('2026-12-27', '00:00');
   assert.equal(w.log.length, 9, 'her gün üç hatırlatma');
-  assert.ok(!w.t.out.some(u => u.includes('alquran')), 'ayet seçilmediyse ayet servisine gidilmez');
+  assert.ok(!w.t.out.some(u => /alquran|quranenc/.test(u)), 'ayet seçilmediyse ayet servisine gidilmez');
   assert.equal(w.t.out.length, 1, 'aylık vakit tek istekle alınır');
   assert.equal(w.t.out[0], 'https://ezanvakti.emushaf.net/vakitler/9541', 'yalnız yer numarası gider');
 });
@@ -751,7 +757,7 @@ timed('vakit: ay boyunca kesilmez, veri bitmeden kendini tazeler', async () => {
 });
 
 timed('vakit: ayet yalnız istenen vakitte, besmeleyle ve en son hatırlatmada gelir', async () => {
-  const w = await prayerWorld('2026-12-24', '12:00', vakit({ ogle: { on: true, rem: [0] }, ikindi: { on: true, rem: [15, 5], ayet: true }, aksam: { on: true, rem: [0, 5], ayet: true } }));
+  const w = await prayerWorld('2026-12-24', '12:00', vakit({ ogle: { on: true, rem: [0] }, ikindi: { on: true, rem: [15, 5], ayet: true }, aksam: { on: true, rem: [0, 5], ayet: true } }, { verse: { kaynak: 'secme' } }));
   assert.equal(w.hub.s.ayet.ready.length, 6, 'bir günlük ayet önceden hazır');
   w.t.down.add('alquran'); // servis sonradan düşse de ayet gelir
   await w.run('2026-12-24', '23:00');
@@ -761,7 +767,7 @@ timed('vakit: ayet yalnız istenen vakitte, besmeleyle ve en son hatırlatmada g
   assert.equal(head, '🌤 <b>İkindiye 5 Dakika Kaldı</b>\n15:27 · Kadıköy');
   assert.match(title, /^📖 <b>\S+( \S+)? Suresi(, \d+(\. Ayet|-\d+\. Ayetler))?<\/b>$/);
   assert.equal(bes, `${BESMELE_OKU}\n<i>Rahman ve Rahim olan Allah’ın adıyla</i>`);
-  assert.match(rest[0], /^<b>\d+\.<\/b> Kul lehû [bcç]a\. Sûre\n<i>Meal \d+:\d+ &lt;b&gt;<\/i>$/, 'numara, okunuş, altında Türkçe');
+  assert.match(rest[0], /^(<b>\d+\.<\/b> )?Kul lehû [bcç]a, sûre\.\n<i>Meal \d+:\d+ &lt;b&gt;<\/i>$/, 'okunuş, altında Türkçe');
   assert.doesNotMatch(w.log[2].text, /\p{Script=Arabic}/u, 'istenmedikçe Arap harfi yok');
   assert.equal(w.log[2].text.split(BESMELE_OKU).length, 2, 'besmele bir kez');
   const gone = w.t.calls.filter(c => c.method === 'deleteMessage').map(c => c.body.message_id);
@@ -783,8 +789,11 @@ timed('vakit: ayet servisi hiç yanıt vermezse hatırlatma ayetsiz ama vaktinde
 timed('vakit: ayetler tükenene kadar tekrar etmez', async () => {
   const w = await prayerWorld('2026-12-24', '12:00', vakit({ ogle: { on: true, rem: [0], ayet: true } }));
   const seen = [];
-  for (let i = 0; i < VERSES.length; i++) { const v = await w.hub.takeVerse(); seen.push(v.ref); if (w.hub.s.ayet.ready.length < 3) await w.hub.fillVerses(); }
-  assert.equal(new Set(seen).size, VERSES.length);
+  const all = async n => { seen.length = 0; for (let i = 0; i < n; i++) { const v = await w.hub.takeVerse(); seen.push(v.ref); if (w.hub.s.ayet.ready.length < 3) await w.hub.fillVerses(); } return new Set(seen); };
+  assert.deepEqual([...await all(SHORTS.length)].sort(), [...SHORTS].sort(), 'başta yalnız kısa sureler, bütün gelir');
+  await w.set(vakit({ ogle: { on: true, rem: [0], ayet: true } }, { verse: { kaynak: 'secme' } }));
+  assert.equal((await all(VERSES.length)).size, VERSES.length);
+  assert.ok(seen.every(r => VERSES.includes(r)), 'kaynak değişince eskisinden kalan gelmez');
 });
 
 timed('vakit: ilk kaynak düşerse Diyanet sayfası, ikisi de düşerse yeniden deneme', async () => {
@@ -871,33 +880,119 @@ test('vakit kaynağı: bozuk satır alınmaz', () => {
   assert.deepEqual(readDiyanet('<html>bakım</html>'), {});
 });
 
-const verseBody = (sure, ar, oku, tr, from = 1) => ({ data: [['quran-simple', ar], ['tr.transliteration', oku], ['tr.diyanet', tr]].map(([identifier, list]) => ({ number: sure, edition: { identifier }, ayahs: list.map((text, i) => ({ numberInSurah: from + i, text })) })) });
-const LOOK = { okunus: true, meal: true, arapca: false, duzen: 'ayet' };
-test('ayet: eksik yanıt ayet sayılmaz, besmele iki kez yazılmaz, ortak meal bir kez', () => {
-  const ihlas = readVerse('112:1-4', verseBody(112, [BESMELE + ' قُلْ', 'اللَّهُ', 'لَمْ', 'وَلَمْ'], ['ḳul', 'allâh', 'lem', 'velem'], ['De ki', 'Bir', 'İki', 'İki']));
-  assert.deepEqual(ihlas.ayet[0], { no: 1, ar: 'قُلْ', oku: 'Kul', tr: 'De ki' });
-  assert.deepEqual(verseBlock(ihlas, LOOK), ['📖 <b>İhlâs Suresi</b>', `${BESMELE_OKU}\n<i>Rahman ve Rahim olan Allah’ın adıyla</i>`, '<b>1.</b> Kul\n<i>De ki</i>', '<b>2.</b> Allâh\n<i>Bir</i>', '<b>3.</b> Lem\n<b>4.</b> Velem\n<i>İki</i>']);
-  assert.deepEqual(verseBlock(ihlas, { ...LOOK, duzen: 'toplu' }).slice(1), [`<b>Okunuşu</b>\n${BESMELE_OKU}\n<b>1.</b> Kul\n<b>2.</b> Allâh\n<b>3.</b> Lem\n<b>4.</b> Velem`, '<b>Türkçesi</b>\nRahman ve Rahim olan Allah’ın adıyla\n<b>1.</b> De ki\n<b>2.</b> Bir\n<b>3-4.</b> İki']);
-  assert.equal(verseBlock(ihlas, { ...LOOK, okunus: false }).at(-1), '<b>3-4.</b> İki');
-  assert.equal(verseBlock(ihlas, { ...LOOK, meal: false, arapca: true }).at(-1), '<b>3.</b> لَمْ\nLem\n<b>4.</b> وَلَمْ\nVelem');
-  const ok = [['يَا'], ['yâ'], ['Ey']];
-  assert.throws(() => readVerse('112:1-4', verseBody(112, ['قُلْ', 'ا', 'ل', 'و'], ['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd'])), /besmele/);
-  assert.throws(() => readVerse('2:153', verseBody(2, ...ok, 154)), /eksik/);
-  assert.throws(() => readVerse('2:153', verseBody(2, ['Not found'], ['yâ'], ['Ey'], 153)), /eksik/);
-  assert.throws(() => readVerse('2:153', verseBody(2, ['يَا'], [], ['Ey'], 153)), /eksik/, 'okunuşu gelmeyen ayet gönderilmez');
-  assert.throws(() => readVerse('2:153', {}), /eksik/);
+const verseBody = (sure, ar, oku, from = 1) => ({ data: [['quran-simple', ar], ['tr.transliteration', oku]].map(([identifier, list]) => ({ number: sure, edition: { identifier }, ayahs: list.map((text, i) => ({ numberInSurah: from + i, text })) })) });
+const encBody = (sure, list, from = 1) => ({ result: list.map((translation, i) => ({ sura: String(sure), aya: String(from + i), translation })) });
+const LOOK = { okunus: true, meal: true, arapca: false, tefsir: false, duzen: 'ayet' };
+test('ayet: birinci ayetten başlar, her ayet kendi satırında ve kendi numarasıyla', () => {
+  const ihlas = readVerse('112:1-4', verseBody(112, [BESMELE + ' قُلْ', 'اللَّهُ', 'لَمْ', 'وَلَمْ'], ['ḳul', 'allâh', 'lem', 'velem']), encBody(112, ['De ki', 'Bir', 'İki', 'Üç[1]']), encBody(112, ['a', 'b', 'c', 'd']));
+  assert.deepEqual(ihlas.ayet[0], { no: 1, ar: 'قُلْ', oku: 'Kul.', tr: 'De ki', tef: 'a' });
+  assert.deepEqual(verseBlock(ihlas, LOOK), ['📖 <b>İhlâs Suresi</b>', `${BESMELE_OKU}\n<i>Rahman ve Rahim olan Allah’ın adıyla</i>`, '<b>1.</b> Kul.\n<i>De ki</i>', '<b>2.</b> Allâh.\n<i>Bir</i>', '<b>3.</b> Lem.\n<i>İki</i>', '<b>4.</b> Ve lem.\n<i>Üç</i>']);
+  assert.deepEqual(verseBlock(ihlas, { ...LOOK, duzen: 'toplu' }).slice(1), [`<b>Okunuşu</b>\n${BESMELE_OKU}\n\n<b>1.</b> Kul.\n<b>2.</b> Allâh.\n<b>3.</b> Lem.\n<b>4.</b> Ve lem.`, '<b>Türkçesi</b>\nRahman ve Rahim olan Allah’ın adıyla\n\n<b>1.</b> De ki\n<b>2.</b> Bir\n<b>3.</b> İki\n<b>4.</b> Üç']);
+  assert.equal(verseBlock(ihlas, { ...LOOK, meal: false, arapca: true }).at(-1), '<b>4.</b> وَلَمْ\nVe lem.');
+  assert.throws(() => readVerse('112:1-4', verseBody(112, ['قُلْ', 'ا', 'ل', 'و'], ['a', 'b', 'c', 'd']), encBody(112, ['a', 'b', 'c', 'd'])), /besmele/);
   assert.ok(VERSES.every(r => !r.startsWith('9:')) && new Set(VERSES).size === VERSES.length);
+  assert.ok(SHORTS.length === 22 && SHORTS.every(r => /^\d+:1-\d+$/.test(r)));
 });
-test('ayet: okunuş Türkçe okunur, başlıklar büyük harfle yazılır', () => {
-  assert.equal(okunus('innâ a`ṭaynâke-lkevŝer.'), "İnnâ a'taynâkel kevser.");
-  assert.equal(okunus('ḳul hüve-llâhü eḥad.'), 'Kul hüvellâhü ehad.');
-  assert.equal(okunus('elḥamdü lillâhi rabbi-l`âlemîn.'), 'Elhamdü lillâhi rabbil âlemîn.');
-  assert.equal(okunus('elif-lâm-mîm.'), 'Elif lâm mîm.');
-  assert.equal(okunus('yâ-sîn.'), 'Yâsîn.');
+test('ayet: tek ayetin numarası başlıkta yazar, besmelenin altında sıra numarası gibi durmaz', () => {
+  const v = readVerse('40:44', verseBody(40, ['يَا'], ['yâ'], 44), encBody(40, ['Meal'], 44), encBody(40, ['Açıklama <x>'], 44));
+  for (const duzen of ['ayet', 'toplu']) {
+    const text = verseBlock(v, { ...LOOK, tefsir: true, duzen }).join('\n');
+    assert.ok(text.startsWith('📖 <b>Mü’min Suresi, 44. Ayet</b>'));
+    assert.equal(text.match(/44\./g).length, 1, text);
+    assert.ok(text.endsWith('<b>💡 Kısa Tefsir</b>\nAçıklama &lt;x&gt;</blockquote>'), text);
+  }
+});
+test('ayet: numarası tutmayan, okunuşu ya da meali eksik yanıt gönderilmez; tefsir eksikse ayet yine gelir', () => {
+  const meal = encBody(2, ['Ey'], 153), go = (body, m = meal, t = null) => readVerse('2:153', body, m, t);
+  assert.throws(() => go(verseBody(2, ['يَا'], ['yâ'], 154)), /eksik/);
+  assert.throws(() => go(verseBody(2, ['Not found'], ['yâ'], 153)), /eksik/);
+  assert.throws(() => go(verseBody(2, ['يَا'], [], 153)), /eksik/);
+  assert.throws(() => go(verseBody(2, ['يَا'], ['yâ'], 153), encBody(2, ['Ey'], 154)), /eksik/, 'meal başka ayetinse');
+  assert.throws(() => go({}), /eksik/);
+  const v = go(verseBody(2, ['يَا'], ['yâ'], 153));
+  assert.equal(v.ayet[0].tef, '');
+  const last = verseBlock(v, { ...LOOK, tefsir: true }).at(-1);
+  assert.ok(last.includes('Medine döneminde indi. İniş sırasına göre 87. suredir.') && !last.includes('Kısa Tefsir'));
+});
+test('tefsir: kısa surede iniş sebebi ve özet, sure başındaki harflerde anlaşılır not', () => {
+  const kevser = readVerse('108:1-3', verseBody(108, [BESMELE + ' إِنَّا', 'فَ', 'إِنَّ'], ['innâ', 'fe', 'inne']), encBody(108, ['a', 'b', 'c']), null);
+  assert.equal(verseBlock(kevser, { ...LOOK, tefsir: true }).at(-1), `<blockquote><b>🕊 Ne Zaman İndi?</b>\nMekke döneminde indi. İniş sırasına göre 15. suredir. ${KISA[108][0]}\n\n<b>💡 Kısa Tefsir</b>\n${KISA[108][1]}</blockquote>`);
+  assert.ok(!verseBlock(kevser, LOOK).join('').includes('Tefsir'), 'tik kapalıysa tefsir gelmez');
+  const harf = readVerse('36:1', verseBody(36, [BESMELE + ' يس'], ['yâ-sîn.']), encBody(36, ['Yâ Sîn.[1]']), encBody(36, ['(Yâ Sîn) Bu hususta benzer bir açıklama Bakara suresinin başında zikredilmiştir.']));
+  assert.deepEqual([harf.ayet[0].oku, harf.ayet[0].tr], ['Yâsîn.', 'Yâ Sîn.']);
+  assert.match(harf.ayet[0].tef, /^Bunlar “hurûf-ı mukattaa”/);
+  const order = Array.from({ length: 114 }, (_, i) => +nuzul(i + 1).match(/(\d+)\. suredir/)[1]);
+  assert.deepEqual([...order].sort((a, b) => a - b), Array.from({ length: 114 }, (_, i) => i + 1), 'her sure iniş sırasında bir kez');
+  assert.deepEqual([order[95], order[109], order[1]], [1, 114, 87]);
+  assert.ok(Object.values(KISA).flat().every(t => t.length > 20 && !/[—"]/.test(t)));
+});
+test('okunuş: kaynaşan sesler açılır, "ve" ayrı yazılır, alışılmış yazım', () => {
+  const T = [
+    ['innâ a`ṭaynâke-lkevŝer.', 'إِنَّا أَعْطَيْنَاكَ الْكَوْثَرَ', "İnnâ a'taynâkel kevser."],
+    ['velem yekül lehû küfüven eḥad.', 'وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ', 'Ve lem yekün lehû küfüven ehad.'],
+    ['tebbet yedâ ebî lehebiv vetebb.', 'تَبَّتْ يَدَا أَبِي لَهَبٍ وَتَبَّ', 'Tebbet yedâ ebî lehebin ve tebb.'],
+    ['veḳur rabbi zidnî `ilmâ.', 'وَقُلْ رَبِّ زِدْنِي عِلْمًا', 'Ve kul rabbi zidnî ilmâ.'],
+    ['selâmün. hiye ḥattâ maṭle`i-lfecr.', 'سَلَامٌ هِيَ حَتَّىٰ مَطْلَعِ الْفَجْرِ', "Selâmün, hiye hattâ matle'il fecr."],
+    ['veylül likülli hümezeti-llümezeh.', 'وَيْلٌ لِكُلِّ هُمَزَةٍ لُمَزَةٍ', null],
+    ['yâ eyyühe-lleẕîne âmenû', 'يَا أَيُّهَا الَّذِينَ آمَنُوا', 'Yâ eyyühellezîne âmenû.'],
+    ['rabbene-ftaḥ beynenâ', 'رَبَّنَا افْتَحْ بَيْنَنَا', 'Rabbeneftah beynenâ.'],
+    ['ihdine-ṣṣirâṭa-lmüsteḳîm.', 'اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ', 'İhdines sırâtal müstekîm.'],
+    ['allâhu-ṣṣamed.', 'اللَّهُ الصَّمَدُ', 'Allâhüs samed.'],
+  ];
+  // Kaynağın yazım hataları ve d-t kaynaşması
+  T.push(['feḳad ûtiye ḫayran keŝîâ.', 'فَقَدْ أُوتِيَ خَيْرًا كَثِيرًا', 'Fekad ûtiye hayran kesîrâ.'],
+    ['müẕâmmetân.', 'مُدْهَامَّتَانِ', 'Müdhâmmetân.'],
+    ['ḥayŝü vecettümûhüm.', 'حَيْثُ وَجَدْتُمُوهُمْ', 'Haysü vecedtümûhüm.'],
+    ['velâ ene `âbidüm mâ `abettüm.', 'وَلَا أَنَا عَابِدٌ مَا عَبَدْتُمْ', 'Ve lâ ene âbidün mâ abedtüm.'],
+    ['ḳat tebeyyene-rruşdü', 'قَدْ تَبَيَّنَ الرُّشْدُ', 'Kad tebeyyener ruşd.'],
+    ['fî sebîli-llâhi emvâh. bel aḥyâ\'.', 'فِي سَبِيلِ اللَّهِ أَمْوَاتٌ بَلْ أَحْيَاءٌ', 'Fî sebîlillâhi emvât, bel ahyâ.'],
+    ['innâ enşe\'nâhünne inşââ.', 'إِنَّا أَنْشَأْنَاهُنَّ إِنْشَاءً', "İnnâ enşe'nâhünne inşâen."]);
+  for (const [raw, ar, want] of T) if (want) assert.equal(okunus(raw, ar), want);
+  assert.ok(okunus('veylül likülli', 'وَيْلٌ لِكُلِّ').startsWith('Veylün likülli'), 'kökü v olan kelime bölünmez');
+  assert.equal(okunus('elif-lâm-mîm.', 'الم'), 'Elif lâm mîm.');
+  assert.equal(okunus('ḳul hüve-llâhü eḥad.'), 'Kul hüvellâhü ehad.', 'Arapçası olmadan da okunur');
+});
+test('ayet: başlıklar büyük harfle yazılır, uzun mesaj satır ve kutu bozulmadan bölünür', () => {
   assert.deepEqual(['108:1-3', '1:1-7', '2:255', '36:1-5'].map(verseTitle), ['Kevser Suresi', 'Fatiha Suresi', 'Bakara Suresi, 255. Ayet', 'Yâsîn Suresi, 1-5. Ayetler']);
   const packed = packMessages(['a'.repeat(3000), 'b'.repeat(2000), Array(60).fill('c'.repeat(100)).join('\n')]);
   assert.ok(packed.every(m => m.length <= 3900));
   assert.equal(packed.join('\n').split('c'.repeat(100)).length, 61, 'bölünen mesajda satır kaybolmaz');
+  const quote = packMessages(['a'.repeat(3000), `<blockquote>${Array(60).fill('d'.repeat(100)).join('\n')}</blockquote>`]);
+  assert.ok(quote.every(m => m.length <= 3900 && m.split('<blockquote>').length === m.split('</blockquote>').length));
+  assert.equal(quote.join('\n').split('d'.repeat(100)).length, 61);
+});
+timed('ayet: yükleme sürerken ayar değişirse mesaj yine yeni ayarın ayetiyle gelir', async () => {
+  const on = { ogle: { on: true, rem: [0], ayet: true } };
+  const w = await prayerWorld('2026-12-24', '12:00', vakit(on));
+  const set = verse => { w.hub.s.cal.prefs.prayer = cleanPrayer(vakit(on, { verse })); };
+  const go = async (from, to) => {
+    set(from); w.hub.s.ayet.ready = []; w.hub.s.ayet.tried = 0;
+    const old = w.hub.fillVerses(true);
+    set(to);
+    const v = await w.hub.takeVerse();
+    await old;
+    return v;
+  };
+  assert.ok(VERSES.includes((await go({}, { kaynak: 'secme' })).ref));
+  assert.ok(SHORTS.includes((await go({ kaynak: 'secme' }, {})).ref));
+  assert.equal((await go({}, { sureler: [67], adet: 3 })).ref, '67:1-3');
+  assert.ok(SHORTS.includes((await go({ sureler: [67], adet: 3 }, {})).ref));
+  assert.ok(w.hub.s.ayet.ready.every(v => SHORTS.includes(v.ref)), 'eski ayarın ayeti sırada kalmaz');
+});
+timed('ayet: 6.1’den kalan hazır ayetler eski yazımla gitmez, sıradaki yer korunur', async () => {
+  const p = vakit({ ogle: { on: true, rem: [0], ayet: true } }, { verse: { sureler: [67], adet: 3, tefsir: true } });
+  const w = await prayerWorld('2026-12-24', '12:00', p);
+  const old = w.hub.s.ayet;
+  old.ready = [{ ref: '67:13-15', ayet: [{ no: 13, ar: 'x', oku: 'ESKİ', tr: 'ESKİ' }] }, { ref: '67:16-18', ayet: [{ no: 16, ar: 'x', oku: 'ESKİ', tr: 'ESKİ' }] }];
+  old.marks[67] = 19;
+  await w.hub.save('ayet');
+  w.hub.s = null;
+  await w.run('2026-12-24', '14:00');
+  assert.match(w.last().text, /Mülk Suresi, 13-15\. Ayetler/);
+  assert.ok(!w.last().text.includes('ESKİ') && w.last().text.includes('Tefsir 67:13 &lt;b&gt;'));
+  // Eski sürüm açık kalırsa yeni tikleri silmez
+  await w.t.call('/api/sync', { auth: w.auth, body: { proto: 6, cursor: w.hub.s.seq, items: [], prefs: { prayer: { ...p, verse: { sureler: [67], adet: 3 } } } } });
+  assert.equal(w.hub.s.cal.prefs.prayer.verse.tefsir, true);
 });
 timed('ayet: seçilen sureler sırayla gelir, bitince öbürüne geçer, deneme sırayı bozmaz', async () => {
   const p = vakit({ ogle: { on: true, rem: [0], ayet: true } });
@@ -916,15 +1011,16 @@ timed('ayet: seçilen sureler sırayla gelir, bitince öbürüne geçer, deneme 
   assert.equal((await (await w.t.call('/api/ayet', { auth: w.auth, body: { do: 'restart' } })).json()).next, 'Mülk Suresi, 1-3. Ayetler');
   await w.set({ ...p, verse: { sureler: [] } });
   await w.run('2026-12-31', '14:00');
-  assert.ok(VERSES.includes(w.hub.s.ayet.ready[0].ref), 'karışığa dönünce hazır bekleyen sıra ayetleri kalkar');
+  assert.ok(SHORTS.includes(w.hub.s.ayet.ready[0].ref), 'kısa surelere dönünce hazır bekleyen sıra ayetleri kalkar');
 });
 
 // Servisin gerçek yanıtı (İhlâs, 112). Hareke sırası elle yazılan metinden farklı olabildiği için uydurma veri yetmez.
 test('ayet: gerçek yanıtta sure başındaki besmele ayrılır', () => {
-  const v = readVerse('112:1-4', {"data": [{"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "quran-simple"}, "ayahs": [{"numberInSurah": 1, "text": "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064e\u0647\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0652\u0645\u064e\u0670\u0646\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0650\u064a\u0645\u0650 \u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c"}, {"numberInSurah": 2, "text": "\u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0627\u0644\u0635\u0651\u064e\u0645\u064e\u062f\u064f"}, {"numberInSurah": 3, "text": "\u0644\u064e\u0645\u0652 \u064a\u064e\u0644\u0650\u062f\u0652 \u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064f\u0648\u0644\u064e\u062f\u0652"}, {"numberInSurah": 4, "text": "\u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064e\u0643\u064f\u0646\u0652 \u0644\u064e\u0647\u064f \u0643\u064f\u0641\u064f\u0648\u064b\u0627 \u0623\u064e\u062d\u064e\u062f\u064c"}]}, {"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "tr.transliteration"}, "ayahs": [{"numberInSurah": 1, "text": "ḳul hüve-llâhü eḥad."}, {"numberInSurah": 2, "text": "allâhu-ṣṣamed."}, {"numberInSurah": 3, "text": "lem yelid velem yûled."}, {"numberInSurah": 4, "text": "velem yekül lehû küfüven eḥad."}]}, {"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "tr.diyanet"}, "ayahs": [{"numberInSurah": 1, "text": "De ki: O Allah bir tektir."}, {"numberInSurah": 2, "text": "Allah her şeyden müstağni ve her şey O'na muhtaçtır."}, {"numberInSurah": 3, "text": "O doğurmamış ve doğmamıştır."}, {"numberInSurah": 4, "text": "Hiçbir şey O'na denk değildir."}]}]});
-  assert.deepEqual(v.ayet.map(a => a.oku), ['Kul hüvellâhü ehad.', 'Allâhus samed.', 'Lem yelid velem yûled.', 'Velem yekül lehû küfüven ehad.']);
+  const MEAL = encBody(112, ['De ki: O Allah birdir.', "Allah Samed'dir.", 'Doğurmamıştır, doğurulmamıştır.', "O'nun hiçbir dengi yoktur."]);
+  const v = readVerse('112:1-4', {"data": [{"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "quran-simple"}, "ayahs": [{"numberInSurah": 1, "text": "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0651\u064e\u0647\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0652\u0645\u064e\u0670\u0646\u0650 \u0627\u0644\u0631\u0651\u064e\u062d\u0650\u064a\u0645\u0650 \u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c"}, {"numberInSurah": 2, "text": "\u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0627\u0644\u0635\u0651\u064e\u0645\u064e\u062f\u064f"}, {"numberInSurah": 3, "text": "\u0644\u064e\u0645\u0652 \u064a\u064e\u0644\u0650\u062f\u0652 \u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064f\u0648\u0644\u064e\u062f\u0652"}, {"numberInSurah": 4, "text": "\u0648\u064e\u0644\u064e\u0645\u0652 \u064a\u064e\u0643\u064f\u0646\u0652 \u0644\u064e\u0647\u064f \u0643\u064f\u0641\u064f\u0648\u064b\u0627 \u0623\u064e\u062d\u064e\u062f\u064c"}]}, {"number": 112, "numberOfAyahs": 4, "edition": {"identifier": "tr.transliteration"}, "ayahs": [{"numberInSurah": 1, "text": "ḳul hüve-llâhü eḥad."}, {"numberInSurah": 2, "text": "allâhu-ṣṣamed."}, {"numberInSurah": 3, "text": "lem yelid velem yûled."}, {"numberInSurah": 4, "text": "velem yekül lehû küfüven eḥad."}]}]}, MEAL);
+  assert.deepEqual(v.ayet.map(a => a.oku), ['Kul hüvellâhü ehad.', 'Allâhüs samed.', 'Lem yelid ve lem yûled.', 'Ve lem yekün lehû küfüven ehad.']);
   assert.equal(v.ayet[0].ar, '\u0642\u064f\u0644\u0652 \u0647\u064f\u0648\u064e \u0627\u0644\u0644\u0651\u064e\u0647\u064f \u0623\u064e\u062d\u064e\u062f\u064c');
-  assert.deepEqual(v.ayet.map(a => a.tr), ["De ki: O Allah bir tektir.", "Allah her şeyden müstağni ve her şey O'na muhtaçtır.", "O doğurmamış ve doğmamıştır.", "Hiçbir şey O'na denk değildir."]);
+  assert.equal(v.ayet[3].tr, "O'nun hiçbir dengi yoktur.");
 });
 
 // ---------- 6.1: Akıllı Takip ----------

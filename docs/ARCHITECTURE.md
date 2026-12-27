@@ -32,7 +32,9 @@
 | `worker/index.js` | Yönlendirme: `/api/*`, `/telegram/webhook`, `/health`, gerisi statik dosya |
 | `worker/hub.js` | Durable Object `ReminderHub`: `meta` (bağlantı kodları, bot) ve `chat:<id>` (plan aynası, olaylar, alarm) |
 | `worker/install.js` | `GET /api/kur`: önbelleksiz, betiksiz Ana Ekrana Ekle sayfası |
-| `worker/vakit.js`, `ayet.js` | Diyanet vakitleri (iki kaynak) ve ayet servisi; dışarıya yalnız yer/ayet numarası gider |
+| `worker/vakit.js`, `ayet.js` | Diyanet vakitleri (iki kaynak) ve ayet servisi (`api.alquran.cloud`: Arapça ve okunuş, `quranenc.com`: meal ve tefsir); dışarıya yalnız yer/ayet numarası gider |
+| `worker/okunus.js` | Bilimsel çeviriyazıyı Türkçe okunuşa çevirir; kaynağın yazım hataları `DUZELT` listesinde |
+| `worker/tefsir.js` | Surelerin iniş sırası ve dönemi, kısa surelerin iniş sebebi ve özeti |
 | `worker/steps.js` | Ev işi bilgisi (hangi işin devamı ne, ne zaman), aynı işi tanıma, evet/hayır anlama |
 | `worker/brain.js` | Akıllı Takip'in hesabı: geçmiş, sıra ve düzen bulma, uygun saat. Ağ ve Telegram bilmez |
 | `worker/follow.js` | Akıllı Takip'in Telegram tarafı; `ReminderHub.prototype`'a eklenir |
@@ -54,12 +56,12 @@ IndexedDB `gun-payi` v1, store `local`, anahtar `state`:
 - **Eski faturalar:** 6.0 ile plandan kalkar; `old-bills` ve `photo:*` anahtarlarında 30 gün durur, sonra silinir.
 - Tekrarlayan planda tek günlük değişiklik `exceptions` içinde tutulur. Bitiş saati başlangıçtan küçükse ertesi güne taşar (16:00–01:00 vardiya).
 - `prefs`: `name, timeZone, reminderDefaults, allDayTime, plannerMode, digest{on,time}, reviewDay, color, mode, prayer, assist`.
-- **Akıllı Takip ayarı:** `prefs.assist {on, work: {<gün 0-6>: {from, to}} | null, awake: {from, to} | null}`; her günün çalışma saati ayrıdır, olmayan gün izindir. `awake: null` saatleri kendisi bulsun demektir. Ayet ayarı `prefs.prayer.verse {okunus, meal, arapca, duzen: ayet|toplu, sureler, adet}`.
+- **Akıllı Takip ayarı:** `prefs.assist {on, work: {<gün 0-6>: {from, to}} | null, awake: {from, to} | null}`; her günün çalışma saati ayrıdır, olmayan gün izindir. `awake: null` saatleri kendisi bulsun demektir. Ayet ayarı `prefs.prayer.verse {okunus, meal, arapca, tefsir, duzen: ayet|toplu, sureler, adet, kaynak: kisa|secme}`.
 - Telegram bağlantı anahtarı `localStorage['gp-link']` içindedir, yedeğe girmez.
 
 ## Senkron protokolü
 
-1. Uygulama `POST /api/sync {proto: 6, cursor, items, prefs}` gönderir. `proto` göndermeyen çok eski önbellek 5.7 alanlarını, 5'ten küçük olan namaz vakti ayarını silerdi; böyle bir durumda istek reddedilir (`proto: 5` kabul edilir, sunucudaki `assist` ve `prayer.verse` korunur) ve "Gün Payı güncellendi" uyarısı çıkar. Gelen faturalar yok sayılır.
+1. Uygulama `POST /api/sync {proto: 7, cursor, items, prefs}` gönderir. `proto` göndermeyen çok eski önbellek 5.7 alanlarını, 5'ten küçük olan namaz vakti ayarını silerdi; böyle bir durumda istek reddedilir (`proto: 5` kabul edilir, sunucudaki `assist` ve `prayer.verse` korunur; `proto: 6`da yalnız `verse.tefsir` ve `verse.kaynak` korunur) ve "Gün Payı güncellendi" uyarısı çıkar. Gelen faturalar yok sayılır.
 2. Sunucuda `cursor`'dan yeni olay varsa (Telegram/Kısayol ekledi, tamamlandı…) yalnız olayları döner; uygulama uygular, cursor'u ilerletir, tekrar gönderir.
 3. Olay kalmayınca sunucu plan aynasını değiştirir, alarmı yeniden kurar.
 
@@ -84,7 +86,7 @@ Senkron yalnız açılışta, değişiklikten 1,5 sn sonra ve uygulama öne geli
 
 - Ayar senkronla gider (`prefs.prayer`). `chat:<id>` örneği vakitleri `vakit:<yer>` adlı ortak örnekten alır; o da kaynağa haftada bir gider, bozuk satırı (altı artan saat değilse) atar, eski veriyi yedek tutar.
 - `prayerJobs` gönderilecek işleri üretir (`v:<gün>:<vakit>:<dk>`), alarm planlarla aynı alarmdır. Planlardan tamamen ayrıdır: günlük listeye, özete ve sıradaki planlara karışmaz.
-- Ayet, vaktin son hatırlatmasıyla gelir. Sıradakiler önceden çekilir (`s.ayet.ready`); eksikse yalnız o mesaj ayetsiz gider. Sure seçiliyse kaldığı ayetten sürer, sure bitince sıradakine geçer. 4096 sınırını aşan metin birden çok mesaja bölünür.
+- Ayet, vaktin son hatırlatmasıyla gelir. Sıradakiler önceden çekilir (`s.ayet.ready`); eksikse yalnız o mesaj ayetsiz gider. Sure seçiliyse kaldığı ayetten sürer, sure bitince sıradakine geçer; seçili değilse `kaynak` havuzu (kısa sureler ya da seçme ayetler) karışık sırayla, tükenene kadar tekrarsız gelir. Yükleme sürerken ayar değişirse yeni ayarla baştan yüklenir. 4096 sınırını aşan metin birden çok mesaja bölünür.
 
 ## Akıllı Takip
 

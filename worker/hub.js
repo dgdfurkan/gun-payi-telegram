@@ -5,7 +5,7 @@ import { jobsFor, cleanItem, cleanNag, cleanReminders, cleanPrefs, dayAt, dayAdd
 import { parse, toItem, parseDurations, parseClock, parseNag, parseSpan, parseUntil, surpriseNote } from '../web/js/parse.js';
 import { tg, send, buttons, esc, HELP, reminderMessage, nextLine, snoozedMessage, snoozeMenuMessage, reminderButtons, addedMessage, dayList, inboxList, digestMessage, draftView, prayerMessage } from './telegram.js';
 import { fetchDays } from './vakit.js';
-import { fetchVerse, fetchChunk, shuffled, verseBlock, verseTitle, packMessages, readRef, VERSES } from './ayet.js';
+import { fetchVerse, fetchChunk, shuffled, verseBlock, verseTitle, packMessages, readRef, VERSES, SHORTS } from './ayet.js';
 import { Follow } from './follow.js';
 import { transcribe, aiParse } from './ai.js';
 
@@ -15,7 +15,7 @@ const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 const randomCode = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => ABC[x % ABC.length]).join('');
 // Eski önbellekten açılan uygulama tanımadığı alanı aynadan silerdi. Senkron 1 (5.6 öncesi) ertelemeyi
 // ve yeni tekrar türlerini, senkron 4 (5.x) namaz vakti ayarını tanımaz. Senkron 5 (6.0) ayet görünüşünü ve
-// Akıllı Takip'i tanımaz; onların sunucudaki hâli korunur.
+// Akıllı Takip'i, senkron 6 (6.1) kısa tefsiri ve ayet kaynağını tanımaz; onların sunucudaki hâli korunur.
 const SYNC_PROTO = 5;
 const isNewKind = i => Boolean(i.snooze || i.monthDay || i.interval > 1 || i.repeat === 'yearly'
   || i.reminders?.some(v => monthRem(v) || v > 40320) || i.reminders?.length > 6
@@ -97,8 +97,8 @@ export class ReminderHub extends DurableObject {
     const s = EMPTY();
     for (const k of KEYS) if (got.get(k) !== undefined) s[k] = got.get(k);
     s.cal.prefs = cleanPrefs(s.cal.prefs); // eski sürümün kaydında yeni ayarlar eksik olabilir
-    if (s.ayet.ready.some(v => !v.ayet)) s.ayet.ready = []; // 6.0'ın kayıtlarında okunuş yok
     this.s = s;
+    if (s.ayet.ready.some(v => v.ayet?.[0]?.tef === undefined)) this.rewindVerses(); // 6.1 ve öncesinin meali ve okunuşu
     if (s.snooze.some(z => z.itemId)) await this.migrateSnoozes();
     if (s.cal.items.some(isBill) || Object.values(s.drafts).some(d => isBill(d.item)) || s.events.some(e => isBill(e.item))) await this.retireBills();
     return s;
@@ -189,6 +189,7 @@ export class ReminderHub extends DurableObject {
     const was = s.cal.prefs.prayer, wasDays = s.vakit, before = s.cal.items, wasOn = this.following;
     const prefs = cleanPrefs(body.prefs || s.cal.prefs);
     if (!(body.proto >= 6)) { prefs.assist = s.cal.prefs.assist; prefs.prayer.verse = was.verse; }
+    if (!(body.proto >= 7)) Object.assign(prefs.prayer.verse, { tefsir: was.verse.tefsir, kaynak: was.verse.kaynak });
     if (wasOn) this.brain(); // geçmiş, yeni liste gelmeden önceki planlardan okunur
     s.cal = { items, prefs };
     s.events = [];
@@ -277,28 +278,38 @@ export class ReminderHub extends DurableObject {
   // Bir günlük ayet önceden hazır durur; servis o an yanıt vermese de vakit mesajı ayetsiz kalmaz.
   fillVerses(force = false) {
     if (!this.versesMissing() || (!force && this.s.ayet.tried > Date.now() - 5 * MINUTE)) return this.filling;
-    this.filling ??= this.readVerses().finally(() => { this.filling = null; });
+    this.filling ??= this.refill().finally(() => { this.filling = null; });
     return this.filling;
   }
+  // Yükleme sürerken ayar değişirse eskisi atılır ve yeni ayarla baştan yüklenir; bekleyen mesaj ayetsiz kalmaz.
+  async refill() {
+    for (let i = 0; i < 4; i++) {
+      const key = this.verseKey();
+      await this.readVerses();
+      if (!this.s || this.verseKey() === key || !this.versesMissing()) return;
+    }
+  }
+  verseKey() { const p = this.s.cal.prefs.prayer, v = p?.verse; return v ? [v.sureler.join(), v.adet, v.kaynak].join('|') : ''; }
   // Seçilen sureler sırayla: her surede kalınan ayet `marks` içinde durur; hazır bekleyenler okunmuş sayılmaz.
   rewindVerses() {
     const a = this.s.ayet, first = a.ready[0];
     if (a.list) for (const v of [...a.ready].reverse()) { const r = readRef(v.ref); a.marks[r.sure] = r.from; }
     if (a.list && first) a.cur = readRef(first.ref).sure;
+    if (!a.list) a.left.unshift(...a.ready.map(v => v.ref));
     a.ready = [];
   }
   verseOrder() {
-    const a = this.s.ayet, { sureler, adet } = this.s.cal.prefs.prayer.verse, list = sureler.join();
+    const a = this.s.ayet, { sureler, adet, kaynak } = this.s.cal.prefs.prayer.verse, list = sureler.join();
     a.marks ||= {};
-    if ((a.list || '') !== list || (list && a.adet !== adet)) this.rewindVerses();
-    Object.assign(a, { list, adet });
+    if ((a.list || '') !== list || (list ? a.adet !== adet : a.kaynak !== kaynak)) this.rewindVerses();
+    Object.assign(a, { list, adet, kaynak });
     if (list && !sureler.includes(a.cur)) a.cur = sureler[0];
     return sureler;
   }
   async nextChunk(sureler) {
-    const a = this.s.ayet, sure = a.cur, from = a.marks[sure] || 1;
+    const a = this.s.ayet, sure = a.cur, from = a.marks[sure] || 1, key = this.verseKey();
     const v = await fetchChunk(sure, from, a.adet), to = readRef(v.ref).to;
-    if (a.cur !== sure || (a.marks[sure] || 1) !== from) return; // bu arada ayar değişti
+    if (this.s?.ayet !== a || this.verseKey() !== key || a.cur !== sure || (a.marks[sure] || 1) !== from) return; // bu arada ayar değişti
     a.ready.push(v);
     a.marks[sure] = to >= sureOf(sure).ayet ? 1 : to + 1;
     if (to >= sureOf(sure).ayet) a.cur = sureler[(sureler.indexOf(sure) + 1) % sureler.length];
@@ -316,17 +327,20 @@ export class ReminderHub extends DurableObject {
   async readVerses() {
     const a = this.s.ayet, sureler = this.verseOrder();
     if (sureler.length) {
+      const key = this.verseKey();
       a.tried = 0;
-      try { while (a.ready.length < 6 && this.s?.ayet === a && a.list === sureler.join()) await this.nextChunk(sureler); }
+      try { while (a.ready.length < 6 && this.s?.ayet === a && this.verseKey() === key) await this.nextChunk(sureler); }
       catch (e) { a.tried = Date.now(); console.log('ayet', e?.message); }
-      return this.save('ayet');
+      return this.s?.ayet === a ? this.save('ayet') : undefined;
     }
-    a.left = a.left.filter(r => VERSES.includes(r));
-    const need = 6 - a.ready.length;
-    if (a.left.length < need) a.left.push(...shuffled(VERSES.filter(r => !a.left.includes(r) && !a.ready.some(v => v.ref === r))));
+    const { kaynak } = a, pool = kaynak === 'secme' ? VERSES : SHORTS, need = 6 - a.ready.length;
+    a.left = [...new Set(a.left)].filter(r => pool.includes(r));
+    if (a.left.length < need) a.left.push(...shuffled(pool.filter(r => !a.left.includes(r) && !a.ready.some(v => v.ref === r))));
     const refs = a.left.splice(0, need);
     const got = await Promise.allSettled(refs.map(fetchVerse));
     a.tried = 0;
+    if (this.s?.ayet !== a) return;
+    if (a.list || this.s.cal.prefs.prayer?.verse?.kaynak !== kaynak || a.kaynak !== kaynak) { a.left.unshift(...refs); return this.save('ayet'); } // bu arada ayar değişti
     got.forEach((g, i) => { if (g.status === 'fulfilled') a.ready.push(g.value); else { a.left.push(refs[i]); a.tried = Date.now(); console.log('ayet', g.reason?.message); } });
     await this.save('ayet');
   }

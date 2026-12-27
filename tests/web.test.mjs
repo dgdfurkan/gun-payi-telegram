@@ -10,6 +10,7 @@ import { icon } from '../web/js/icons.js';
 import { VERSION } from '../web/js/version.js';
 import { readMove, checkLossless } from '../web/js/move.js';
 import { stepValue, holdDelay } from '../web/js/pickers.js';
+import { KISA, nuzul } from '../worker/tefsir.js';
 
 const item = (x = {}) => cleanItem({ id: 'a', title: 'Spor', date: '2026-11-18', time: '09:00', repeat: 'none', weekdays: [], ...x });
 
@@ -247,4 +248,14 @@ test('başlıklar ve düğmeler başlık yazımıyla yazılır', () => {
     for (const re of spots) for (const [, t] of src.matchAll(re)) if (t.trim().split(/[\s·]+/).some((w, i) => /^\p{Ll}/u.test(w) && !(i && small.test(w)))) bad.push(`${f}: ${t.trim()}`);
   }
   assert.deepEqual(bad, []);
+});
+
+test('ayet ayarı: tefsir başta kapalı, kaynak kısa sureler; önizleme gelen mesajla aynı', () => {
+  const v = x => cleanPrayer({ on: true, il: 'İstanbul', ilce: 'Kadıköy', verse: x }).verse;
+  assert.deepEqual([v().tefsir, v().kaynak], [false, 'kisa']);
+  assert.deepEqual([v({ tefsir: true, kaynak: 'secme' }).tefsir, v({ kaynak: 'secme' }).kaynak], [true, 'secme']);
+  assert.deepEqual([v({ tefsir: 1, kaynak: 'x' }).tefsir, v({ kaynak: 'x' }).kaynak], [false, 'kisa']);
+  const page = readFileSync(new URL('../web/js/verseview.js', import.meta.url), 'utf8');
+  assert.ok(page.includes(`${nuzul(108)} ${KISA[108][0]}`) && page.includes(KISA[108][1]), 'Kevser önizlemesi');
+  assert.ok(page.includes('QuranEnc.com'), 'meal ve tefsir kaynağı yazar');
 });

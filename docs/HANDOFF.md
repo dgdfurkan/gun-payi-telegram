@@ -1,6 +1,6 @@
 # Devir notu
 
-Güncelleme: **26 Aralık 2026**. Sürüm **6.1.0**. Canlıdaki sürüm: `GET /health`.
+Güncelleme: **27 Aralık 2026**. Sürüm **6.2.0**. Canlıdaki sürüm: `GET /health`.
 
 ## Ne değişti (4.x → 5.0)
 
@@ -21,6 +21,17 @@ Kullanıcı arayüzün sadeleşmesini, iPhone SE 2'de gerçek uygulama hissini, 
 - **Ses:** sürekli dinleme, 1,8 sn sessizlikte durur; iOS'un birikimli sonuçları tekrar yazılmaz.
 - **Telegram taslak:** serbest metin/ses önce düğmeli taslak olur (Ekle, Vazgeç, Gün, Saat, Hatırlat, Tekrar); taslak açıkken "yarın 10'da" yazmak taslağı düzeltir. Widget (`/api/quick`) doğrudan ekler.
 - **Widget:** imzalı `web/kisayol.shortcut` (imza sertifikasında kişisel bilgi yok, yalnız Apple'ın anonim kimliği). Uygulama kodu panoya kopyalayıp dosyayı açar; Kısayollar soruda kodu ister.
+
+## 6.2
+
+- **Neden:** "Karışık" ayetler surelerin ortasından tek ayet getiriyordu (40:44, 7:56) ve numara besmelenin hemen altına "44." diye yazılıyordu. Okunuş kaynağının kendi yazım hataları vardı, eski meal de birleşik ayetlerde aynı cümleyi tekrarlıyordu.
+- **Ayet kaynağı üç seçenek** (`prefs.prayer.verse.kaynak`): Kısa Sureler (varsayılan; Fatiha, Duhâ, İnşirâh, Tîn ve Kadr'den Nâs'a 22 sure, birinci ayetten başlayıp bütün gelir), Seçme Ayetler (130 kaynak), Kendi Seçtiğim. Tek ayette numara yalnız başlıkta yazar: "Mü'min Suresi, 44. Ayet".
+- **Okunuş** `worker/okunus.js`: kaynaşan sesleri Arapçaya bakarak açar (`yekül lehû` → `yekün lehû`, `vecettüm` → `vecedtüm`), "ve"yi ayırır, kaynağın yazım hatalarını `DUZELT` listesiyle giderir. 6236 ayetin okunuşu Arapça harf ve harekeyle karşılaştırıldı; kalan 134 fark yalnız durakta okunuş farkıdır.
+- **Meal ve tefsir** QuranEnc.com'dan (`turkish_rwwad`, `turkish_mokhtasar`). Metin değiştirilmez, kaynak Ayet Ayarları'nda yazar (kullanım şartı). `tr.diyanet` bırakıldı: 841 ayette birleşik meal tekrarlanıyordu.
+- **Kısa Tefsir** (`verse.tefsir`, varsayılan kapalı): `worker/tefsir.js`. Ne zaman indi (Mekke/Medine, iniş sırası) her surede; kısa surelerde iniş sebebi ve özet elle yazıldı, diğer ayetlerde Muhtasar Tefsir. Tefsir gelmezse ayet yine gider.
+- **Düzeltilen yarış:** ayet yüklenirken ayar değişirse mesaj ayetsiz gidiyor ya da eski surenin parçası sıraya giriyordu (`refill`, `verseKey`).
+- **`proto` 7:** eski önbellek `tefsir` ve `kaynak` ayarını silmesin diye. 5 ve 6 kabul edilir. 6.1'den kalan hazır ayetler ilk açılışta yeniden yüklenir.
+- **Denenmedi:** gerçek Telegram, Mi Band ve iPhone.
 
 ## 6.1
 
@@ -191,6 +202,7 @@ Bunlar gerçek cihaz/hesap ister, yapıldı denmemeli:
 9. 5.7: gerçek botta sohbete yazarak erteleme, gerçek iPhone'da açılış ve 5.6.1'den service worker güncellemesi.
 10. 5.8: gerçek iPhone'da açılış yenileme ve taşıma, kabuk zemininin rengi.
 11. 6.0: vakit hatırlatmasının ve ayetin gerçek Telegram'da, Mi Band'de (Arapça yazı) görünüşü; iPhone'da il/ilçe açılır listesi; faturaların kullanıcının telefonunda kendiliğinden kalkması.
+12. 6.2: ayet ve tefsir kutusunun gerçek Telegram'da ve Mi Band'de görünüşü.
 
 ## Sıradaki olası işler
 

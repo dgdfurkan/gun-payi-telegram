@@ -5,7 +5,7 @@ iPhone'da uygulama gibi çalışan kişisel ajanda (PWA). Gününü planla, söy
 - **Söyle, eklensin:** "Her cuma 12'de babaannemi ara, 10 ve 15 dk önce hatırlat" yazman ya da söylemen yeter. Gün, saat, tekrar ve hatırlatma cümleden çıkarılır, kaydetmeden önce dokunup düzeltilebilir.
 - **Telegram hatırlatması:** Uygulama kapalıyken de gelir, Mi Band gibi saatlere Telegram bildirimi olarak ulaşır. Bota yazarak ya da sesli mesajla da plan eklenir.
 - **Akıllı Takip:** "Çamaşırları makineden al" işini bitirince biraz sonra "Çamaşırları astın mı?" diye sorar; Evet dersen kuruyunca katlamayı kendisi hatırlatır. Düzenli yaptığın işleri ve kendi sıranı zamanla öğrenir, çalışma ve uyku saatine denk getirmez.
-- **Namaz vakitleri (isteğe bağlı):** İlini ve ilçeni seç, her vakit için girince ya da kaç dakika önce hatırlatacağını belirle. İstersen yanında besmeleyle başlayan ayetler gelir: okunuşu ve Türkçesi, numaralı. Kendi surelerini seçersen sırayla ilerler.
+- **Namaz vakitleri (isteğe bağlı):** İlini ve ilçeni seç, her vakit için girince ya da kaç dakika önce hatırlatacağını belirle. İstersen yanında besmeleyle başlayan ayetler gelir: okunuşu ve Türkçesi, birinci ayetten başlayıp her biri kendi satırında. Kendi surelerini seçersen sırayla ilerler; Kısa Tefsir'i açarsan ne zaman indiği ve ne anlattığı da yazar.
 - **Zamanı sana bırak:** "Kedinin kumunu değiştir, bu hafta hatırlat" dersen sakin bir gün ve boş bir saat seçilir, iş ayrıca notlara yazılır.
 - **Ana ekran widget'ı:** iOS Kısayollar widget'ıyla uygulamayı açmadan sesle ekleme.
 - **Veriler telefonda:** Hesap yok. Sunucuya yalnız hatırlatma için planların kopyası gider.

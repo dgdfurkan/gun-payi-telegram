@@ -34,13 +34,15 @@ export function cleanPrayer(raw) {
   }
   return { on: p.on === true, il: place?.il || '', ilce: place?.ilce || '', vakits, verse: cleanVerse(p.verse) };
 }
-// Ayetin görünüşü. sureler boşsa seçme ayetler karışık gelir; doluysa o sureler baştan sona sırayla gelir.
+// Ayetin görünüşü. sureler doluysa onlar baştan sona sırayla gelir; boşsa kaynağa göre bütün kısa sureler ya da
+// seçme ayetler karışık sırayla gelir.
 export const VERSE_COUNTS = [1, 3, 5, 10], SURE_MAX = 10;
 export function cleanVerse(raw) {
   const v = raw && typeof raw === 'object' ? raw : {};
   const okunus = v.okunus !== false, meal = v.meal !== false, arapca = v.arapca === true, any = okunus || meal || arapca;
   return {
-    okunus: okunus || !any, meal: meal || !any, arapca,
+    okunus: okunus || !any, meal: meal || !any, arapca, tefsir: v.tefsir === true,
+    kaynak: v.kaynak === 'secme' ? 'secme' : 'kisa',
     duzen: v.duzen === 'toplu' ? 'toplu' : 'ayet',
     sureler: [...new Set((Array.isArray(v.sureler) ? v.sureler : []).filter(n => Number.isInteger(n) && sureOf(n)))].slice(0, SURE_MAX),
     adet: VERSE_COUNTS.includes(v.adet) ? v.adet : 3,
